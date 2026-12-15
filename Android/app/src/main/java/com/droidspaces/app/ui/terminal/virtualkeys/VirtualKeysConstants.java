@@ -89,7 +89,7 @@ public class VirtualKeysConstants {
         }
       };
 
-  public static class VirtualKeyDisplayMap extends CleverMap<String, String> {}
+  public static class VirtualKeyDisplayMap extends HashMap<String, String> {}
 
   /*
    * Multiple maps are available to quickly change
@@ -129,94 +129,11 @@ public class VirtualKeysConstants {
           }
         };
 
-    public static final VirtualKeyDisplayMap LESS_KNOWN_CHARACTERS_DISPLAY =
-        new VirtualKeyDisplayMap() {
-          {
-            // https://en.wikipedia.org/wiki/{Home_key, End_key,
-            // Page_Up_and_Page_Down_keys}
-            // home key can mean "goto the beginning of line" or "goto first page"
-            // depending on
-            // context, hence the diagonal
-            put("HOME", "⇱"); // from IEC 9995 // U+21F1 ⇱ NORTH WEST ARROW TO CORNER
-            put("END", "⇲"); // from IEC 9995 // ⇲ // U+21F2 ⇲ SOUTH EAST ARROW TO CORNER
-            put("PGUP", "⇑"); // no ISO character exists, U+21D1 ⇑ UPWARDS DOUBLE ARROW will
-            // do the trick
-            put("PGDN", "⇓"); // no ISO character exists, U+21D3 ⇓ DOWNWARDS DOUBLE ARROW
-            // will do the trick
-          }
-        };
-
-    public static final VirtualKeyDisplayMap ARROW_TRIANGLE_VARIATION_DISPLAY =
-        new VirtualKeyDisplayMap() {
-          {
-            // alternative to classic arrow keys
-            put("LEFT", "◀"); // U+25C0 ◀ BLACK LEFT-POINTING TRIANGLE
-            put("RIGHT", "▶"); // U+25B6 ▶ BLACK RIGHT-POINTING TRIANGLE
-            put("UP", "▲"); // U+25B2 ▲ BLACK UP-POINTING TRIANGLE
-            put("DOWN", "▼"); // U+25BC ▼ BLACK DOWN-POINTING TRIANGLE
-          }
-        };
-
-    public static final VirtualKeyDisplayMap NOT_KNOWN_ISO_CHARACTERS =
-        new VirtualKeyDisplayMap() {
-          {
-            // Control chars that are more clear as text //
-            // https://en.wikipedia.org/wiki/{Function_key, Alt_key, Control_key,
-            // Esc_key}
-            // put("FN", "FN"); // no ISO character exists
-            put("CTRL", "⎈"); // ISO character "U+2388 ⎈ HELM SYMBOL" is unknown to people
-            // and never printed
-            // on computers, however "U+25C7 ◇ WHITE DIAMOND" is a nice presentation,
-            // and
-            // "^" for terminal app and mac is often used
-            put("ALT", "⎇"); // ISO character "U+2387 ⎇ ALTERNATIVE KEY SYMBOL'" is unknown
-            // to people and
-            // only printed as the Option key "⌥" on Mac computer
-            put("ESC", "⎋"); // ISO character "U+238B ⎋ BROKEN CIRCLE WITH NORTHWEST ARROW"
-            // is unknown to
-            // people and not often printed on computers
-          }
-        };
-
     public static final VirtualKeyDisplayMap NICER_LOOKING_DISPLAY =
         new VirtualKeyDisplayMap() {
           {
             // nicer looking for most cases
             put("-", "―"); // U+2015 ― HORIZONTAL BAR
-          }
-        };
-
-    /** Full Iso */
-    public static final VirtualKeyDisplayMap FULL_ISO_CHAR_DISPLAY =
-        new VirtualKeyDisplayMap() {
-          {
-            putAll(CLASSIC_ARROWS_DISPLAY);
-            putAll(WELL_KNOWN_CHARACTERS_DISPLAY);
-            putAll(LESS_KNOWN_CHARACTERS_DISPLAY); // NEW
-            putAll(NICER_LOOKING_DISPLAY);
-            putAll(NOT_KNOWN_ISO_CHARACTERS); // NEW
-          }
-        };
-
-    /** Only arrows */
-    public static final VirtualKeyDisplayMap ARROWS_ONLY_CHAR_DISPLAY =
-        new VirtualKeyDisplayMap() {
-          {
-            putAll(CLASSIC_ARROWS_DISPLAY);
-            // putAll(wellKnownCharactersDisplay); // REMOVED
-            // putAll(lessKnownCharactersDisplay); // REMOVED
-            putAll(NICER_LOOKING_DISPLAY);
-          }
-        };
-
-    /** Classic symbols and less known symbols */
-    public static final VirtualKeyDisplayMap LOTS_OF_ARROWS_CHAR_DISPLAY =
-        new VirtualKeyDisplayMap() {
-          {
-            putAll(CLASSIC_ARROWS_DISPLAY);
-            putAll(WELL_KNOWN_CHARACTERS_DISPLAY);
-            putAll(LESS_KNOWN_CHARACTERS_DISPLAY); // NEW
-            putAll(NICER_LOOKING_DISPLAY);
           }
         };
 
@@ -232,14 +149,4 @@ public class VirtualKeysConstants {
         };
   }
 
-  /**
-   * HashMap that implements Python dict.get(key, default) function. Default java.util .get(key) is
-   * then the same as .get(key, null);
-   */
-  static class CleverMap<K, V> extends HashMap<K, V> {
-    V get(K key, V defaultValue) {
-      if (containsKey(key)) return get(key);
-      else return defaultValue;
-    }
-  }
 }

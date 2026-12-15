@@ -5,168 +5,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "droidspace.h"
-
-int ds_log_silent = 0;
-char ds_log_container_name[256] = "";
-int ds_log_container_fd = -1;
-
-/* Usage / Help */
-
-void print_usage(void) {
-  printf(C_BOLD
-         "%s v%s - High-performance Container Runtime for Android/Linux" C_RESET
-         "\n",
-         DS_PROJECT_NAME, DS_VERSION);
-  printf("by " C_CYAN "%s" C_RESET "\n", DS_AUTHOR);
-  printf("\n" C_BLUE "%s" C_RESET "\n", DS_REPO);
-  printf(C_DIM "Built on: %s %s" C_RESET "\n\n", __DATE__, __TIME__);
-  printf("Usage: droidspaces [options] <command> [args]\n\n");
-
-  printf(C_BOLD
-         "Commands:" C_RESET "\n"
-         "  start                     Start a new container\n"
-         "  stop                      Stop one or more containers\n"
-         "  restart                   Restart a container\n"
-         "  enter [user]              Enter a running container\n"
-         "  run [--] <cmd> [args]     Run a command in a running container\n"
-         "  info                      Show detailed container info\n"
-         "  pid                       Show the live PID of the container init\n"
-         "  show                      List all running containers\n"
-         "  scan                      Scan for untracked containers\n"
-         "  check                     Check system requirements\n"
-         "  docs                      Show interactive documentation\n"
-         "  help                      Show this help message\n"
-         "  version                   Show version information\n"
-         "  daemon                    Run daemon mode (use --foreground for "
-         "foreground execution)\n\n");
-
-  printf(C_BOLD "Options (Container Setup):" C_RESET "\n"
-                "  -r, --rootfs=PATH         Path to rootfs directory\n"
-                "  -i, --rootfs-img=PATH     Path to rootfs image (.img)\n"
-                "  -n, --name=NAME           Container name (mandatory)\n"
-                "  -h, --hostname=NAME       Set container hostname\n"
-                "  -C, --conf=PATH           Load configuration from file\n\n");
-
-  printf(
-      C_BOLD
-      "Options (Networking):" C_RESET "\n"
-      "      --net=MODE            Modes: nat (default), host, none, gateway, "
-      "macvlan\n"
-      "      --gateway=NAME        Gateway container for --net=gateway\n"
-      "      --gateway-net=NAME    Gateway LAN name/bridge suffix (default: "
-      "lan)\n"
-      "      --gateway-iface=IFACE Interface name inside gateway (default: "
-      "eth1)\n"
-      "      --gateway-bridge=BR   Host bridge for gateway LAN (default: "
-      "ds-NAME)\n"
-      "      --macvlan-parent=IF   Host NIC for --net=macvlan, e.g. eth0\n"
-      "      --macvlan-mode=MODE   bridge (default), private, vepa, passthru\n"
-      "      --nat-ip=IP           Assign a fixed IP in 172.28.*.* range (nat "
-      "mode)\n"
-      "      --upstream IFACE      Pin NAT WAN to interface(s); disables "
-      "auto-detect\n"
-      "                            comma-separated, wildcards ok, e.g. "
-      "--upstream wlan0 or wlan0,rmnet*\n"
-      "      --port [H:]C[/P]      Forward ports (supports ranges and "
-      "symmetric ports)\n"
-      "                            e.g. --port 22, 80:80/tcp, "
-      "1000-2000:1000-2000/udp\n"
-      "  -d, --dns=SERVERS         Set custom DNS servers (comma separated)\n"
-      "                            e.g. --dns 1.1.1.1,8.8.8.8\n"
-      "  -I, --disable-ipv6        Disable IPv6 inside the container\n\n");
-
-  printf(
-      C_BOLD
-      "Options (Integration & Hardware):" C_RESET "\n"
-      "  -S, --enable-android-storage\n"
-      "                            Mount Android internal storage (/sdcard)\n"
-      "  -H, --hw-access           Enable direct hardware access (/dev nodes)\n"
-      "      --gpu                 Enable GPU acceleration nodes\n"
-      "  -X, --x11                 Bridge host X11 display into the container\n"
-      "      --tx11-flags=\"FLAGS\"    Extra flags passed to termux-x11\n"
-      "      --virgl               Configure VirGL 3D acceleration support\n"
-      "      --virgl-flags=\"FLAGS\"   Extra flags passed to "
-      "virgl_test_server_android\n"
-      "      --pulse-audio         Configure PulseAudio sound server "
-      "support\n"
-      "      --anland              Embed the anland display daemon "
-      "(Android)\n\n");
-
-  printf(
-      C_BOLD
-      "Options (Security & Boot):" C_RESET "\n"
-      "  -P, --selinux-permissive  Set host SELinux to permissive mode\n"
-      "  -V, --volatile            Discard changes on exit (OverlayFS)\n"
-      "      --force-cgroupv1      Force legacy cgroup v1 hierarchy\n"
-      "      --memory=LIMIT        Memory limit (e.g. 512M, 2G)\n"
-      "      --allow-swap          Let a memory-limited container use host "
-      "swap\n"
-      "      --cpus=COUNT          CPU limit (e.g. 1.5, 2)\n"
-      "      --pids-limit=N        Max number of PIDs\n"
-      "      --privileged=TAGS     Relax security: nomask, nocaps, noseccomp, "
-      "shared, full\n"
-      "      --allow-sandboxing    Allow user namespaces for unprivileged "
-      "Docker, Podman, bwrap\n"
-      "      --allow-vts           Leave host VTs (tty1-6) visible with "
-      "--hw-access\n\n");
-
-  printf(
-      C_BOLD
-      "Options (Advanced):" C_RESET "\n"
-      "  -f, --foreground          Run in foreground (attach console)\n"
-      "      --init=PATH           Custom init binary (default: /sbin/init)\n"
-      "  -u, --user=USER           Run command as USER (for 'run' command "
-      "only)\n"
-      "      --stdin               Forward stdin to the 'run' command through "
-      "the\n"
-      "                            daemon (default is /dev/null)\n"
-      "  -E, --env=PATH            Load environment variables from file\n"
-      "  -B, --bind=SRC:DEST[:ro]  Bind mount host directory into container\n"
-      "                            Supports multiple flags or "
-      "comma-separation\n"
-      "                            e.g. -B /data:/data -B /tmp:/tmp\n"
-      "                            e.g. -B /data:/data,/tmp:/tmp\n"
-      "      --reset               Reset config to defaults (keeps "
-      "name/rootfs)\n"
-      "      --json                JSON output (show, info, check)\n"
-      "      --help                Show this help message\n\n");
-
-  printf(C_BOLD
-         "Examples:" C_RESET "\n"
-         "  droidspaces --name=mycontainer --rootfs=/path/to/rootfs start\n"
-         "  droidspaces --name=mycontainer enter\n"
-         "  droidspaces --name=mycontainer stop\n\n");
-}
+#include "droidspaces.h"
 
 /* Validation Helpers */
-
-static int validate_kernel_version(void) {
-  int major = 0, minor = 0;
-  if (get_kernel_version(&major, &minor) < 0) {
-    ds_error("Failed to detect kernel version.");
-    return -1;
-  }
-
-  if (major < DS_MIN_KERNEL_MAJOR ||
-      (major == DS_MIN_KERNEL_MAJOR && minor < DS_MIN_KERNEL_MINOR)) {
-    printf("\n" C_RED C_BOLD "[ FATAL: UNSUPPORTED KERNEL ]" C_RESET "\n\n");
-    ds_error("Droidspaces requires at least Linux %d.%d.0.",
-             DS_MIN_KERNEL_MAJOR, DS_MIN_KERNEL_MINOR);
-    ds_log("Detected kernel: %d.%d", major, minor);
-    printf("\n" C_DIM
-           "Why? Droidspaces v3 relies on features like OverlayFS and mature\n"
-           "namespace isolation that are only stable on kernels %d.%d+.\n"
-           "Running on this kernel would lead to system instability or "
-           "crashes." C_RESET "\n\n",
-           DS_MIN_KERNEL_MAJOR, DS_MIN_KERNEL_MINOR);
-    ds_log("You can still use " C_BOLD "check, info, help, scan" C_RESET
-           " for diagnostics.");
-    return -1;
-  }
-
-  return 0;
-}
 
 /**
  * CLI-level configuration validation with professional error reporting.
@@ -287,16 +128,10 @@ static int auto_resolve_container_name(struct ds_config *cfg) {
 /* Command Dispatch */
 
 static void enforce_nat_safety(struct ds_config *cfg) {
-  if (cfg->net_mode != DS_NET_HOST) {
-    if (!check_ns(CLONE_NEWNET, "net")) {
-      printf("\n" C_RED C_BOLD
-             "[ FATAL: NETWORK NAMESPACE UNSUPPORTED ]" C_RESET "\n\n");
-      ds_error("Kernel does not support CLONE_NEWNET (network namespaces).");
-      ds_log("Cannot use --net=nat, none, gateway or macvlan.");
-      ds_log("Tip: Use --net=host for shared host networking.");
-      exit(EXIT_FAILURE);
-    }
-  }
+  if (cfg->net_mode != DS_NET_HOST && !check_ns(CLONE_NEWNET, "net"))
+    ds_die("Kernel does not support CLONE_NEWNET (network namespaces), so "
+           "--net=nat, none, gateway and macvlan cannot work. Use --net=host "
+           "for shared host networking.");
 
   /* --upstream and --port are only meaningful with --net=nat.  --upstream is an
    * optional override (auto-detection is the default) - never mandatory. */
@@ -309,606 +144,51 @@ static void enforce_nat_safety(struct ds_config *cfg) {
     cfg->port_forward_count = 0;
   }
 
-  if (cfg->net_mode == DS_NET_GATEWAY) {
-    char reason[512];
-    int probe = ds_nl_probe_nat_capability(reason, sizeof(reason));
-    if (probe < 0 || probe == 1) {
-      printf("\n" C_RED C_BOLD
-             "[ FATAL: GATEWAY NETWORKING UNSUPPORTED ]" C_RESET "\n\n");
-      ds_error("--net=gateway requires NET_NS + VETH + BRIDGE support:\n  %s",
-               reason);
-      ds_log("Tip: use --net=nat/host, or rebuild your kernel with "
-             "CONFIG_VETH=y and CONFIG_BRIDGE=y.");
-      exit(1);
-    }
-    ds_log("[NET] Kernel capability probe passed for --net=gateway.");
-    return;
-  }
-
-  if (cfg->net_mode != DS_NET_NAT)
+  if (cfg->net_mode != DS_NET_NAT && cfg->net_mode != DS_NET_GATEWAY)
     return;
 
+  /* Gateway mode has no bridgeless fallback: the gateway is the bridge. */
+  int gateway = cfg->net_mode == DS_NET_GATEWAY;
+  const char *name = gateway ? "gateway" : "nat";
   char reason[512];
   int probe = ds_nl_probe_nat_capability(reason, sizeof(reason));
-  if (probe < 0) {
-    printf("\n" C_RED C_BOLD "[ FATAL: NAT NETWORKING UNSUPPORTED ]" C_RESET
-           "\n\n");
-    ds_error("--net=nat is not supported on this kernel:\n  %s", reason);
-    ds_log("\nTip: Use --net=host for shared host networking,");
-    ds_log("or rebuild your kernel with CONFIG_BRIDGE=y and CONFIG_VETH=y.");
-    exit(1);
-  }
-
-  if (probe == 1) {
-    cfg->net_bridgeless = 1;
-    ds_log("[NET] Kernel capability probe passed for --net=nat (FALLBACK: No "
-           "BRIDGE)");
-  } else {
-    cfg->net_bridgeless = 0;
-    ds_log("[NET] Kernel capability probe passed for --net=nat (Full BRIDGE)");
-  }
+  if (probe < 0 || (gateway && probe == 1))
+    ds_die("--net=%s is not supported on this kernel: %s. Use --net=host for "
+           "shared host networking, or rebuild your kernel with "
+           "CONFIG_BRIDGE=y and CONFIG_VETH=y.",
+           name, reason);
+  cfg->net_bridgeless = !gateway && probe == 1;
+  ds_log("[NET] Kernel capability probe passed for --net=%s%s.", name,
+         cfg->net_bridgeless ? " (FALLBACK: No BRIDGE)" : "");
 }
 
-static struct option long_options[] = {
-    {"rootfs", required_argument, 0, 'r'},
-    {"rootfs-img", required_argument, 0, 'i'},
-    {"name", required_argument, 0, 'n'},
-    {"hostname", required_argument, 0, 'h'},
-    {"dns", required_argument, 0, 'd'},
-    {"foreground", no_argument, 0, 'f'},
-    {"hw-access", no_argument, 0, 'H'},
-    {"x11", no_argument, 0, 'X'},
-    {"termux-x11", no_argument, 0, 'X'}, /* old name, kept for scripts */
-    {"tx11-flags", required_argument, 0, 271},
-    {"disable-ipv6", no_argument, 0, 'I'},
-    {"enable-android-storage", no_argument, 0, 'S'},
-    {"selinux-permissive", no_argument, 0, 'P'},
-    {"allow-sandboxing", no_argument, 0, 279},
-    {"allow-userns", no_argument, 0, 279}, /* old name, kept for scripts */
-    {"allow-vts", no_argument, 0, 278},
-    {"allow-swap", no_argument, 0, 284},
-    {"volatile", no_argument, 0, 'V'},
-    {"bind-mount", required_argument, 0, 'B'},
-    {"bind", required_argument, 0, 'B'},
-    {"conf", required_argument, 0, 'C'},
-    {"config", required_argument, 0, 'C'},
-    {"env", required_argument, 0, 'E'},
-    {"user", required_argument, 0, 'u'},
-    {"stdin", no_argument, 0, 280},
-    {"net", required_argument, 0, 257},
-    {"port", required_argument, 0, 258},
-    {"upstream", required_argument, 0, 259},
-    {"force-cgroupv1", no_argument, 0, 260},
-    {"privileged", required_argument, 0, 264},
-    {"nat-ip", required_argument, 0, 262},
-    {"gpu", no_argument, 0, 263},
-    {"virgl", no_argument, 0, 270},
-    {"virgl-flags", required_argument, 0, 272},
-    {"pulse-audio", no_argument, 0, 273},
-    {"anland", no_argument, 0, 283},
-    {"gateway", required_argument, 0, 274},
-    {"gateway-container", required_argument, 0, 274},
-    {"gateway-net", required_argument, 0, 275},
-    {"gateway-iface", required_argument, 0, 276},
-    {"gateway-bridge", required_argument, 0, 277},
-    {"macvlan-parent", required_argument, 0, 281},
-    {"macvlan-mode", required_argument, 0, 282},
-    {"reset", no_argument, 0, 256},
-    {"json", no_argument, 0, 265},
-    {"memory", required_argument, 0, 266},
-    {"cpus", required_argument, 0, 267},
-    {"pids-limit", required_argument, 0, 268},
-    {"init", required_argument, 0, 269},
-    {"help", no_argument, 0, 'v'},
-    {0, 0, 0, 0}};
-
-/* The CLI override pass: apply every flag in argv on top of whatever cfg
- * already holds (defaults or a disk load). main runs it as pass 3 of its
- * three-pass scheme, and restart runs it a SECOND time over the same argv
- * after its post-stop workspace config reload, so every case here must stay
- * idempotent and must never write into argv. Returns 0 on success, -1 on a
- * bad flag value, 1 when help was printed. */
-int ds_apply_cli_overrides(int argc, char **argv, struct ds_config *cfg,
-                           int strict) {
-  int opt;
-  enum ds_net_mode cli_net_mode = DS_NET_HOST;
-
-  /* Strict mode for 'run' prevents stealing arguments from the sub-command. */
-  const char *optstring =
-      strict ? "+r:i:n:h:d:fHXPvVB:C:E:u:" : "r:i:n:h:d:fHXPvVB:C:E:u:";
-
-  /* --reset must wipe the config BEFORE the other flags land on top, but
-   * getopt hands us options in argv order. Scan for it first so
-   * reset-then-override holds no matter where --reset sits, on start and on
-   * restart's second pass alike. */
-  optind = 0;
-  while ((opt = getopt_long(argc, argv, optstring, long_options, NULL)) != -1) {
-    if (opt == 256) {
-      apply_reset_config(cfg, 0, DS_NET_HOST);
-      break;
-    }
+/* stop with a comma-separated name list: stop each one in turn, 1 if any
+ * of them failed. */
+static int ds_multi_stop(const char *raw_names) {
+  char tmp[4096];
+  snprintf(tmp, sizeof(tmp), "%s", raw_names);
+  int ret = 0;
+  char *sp, *tok = strtok_r(tmp, ",", &sp);
+  while (tok) {
+    struct ds_config c;
+    ds_config_init(&c);
+    safe_strncpy(c.container_name, tok, sizeof(c.container_name));
+    /* ds_log() keys the log file by this global, not by the config it is
+     * handed, so point it at the container being stopped. */
+    safe_strncpy(ds_log_container_name, tok, sizeof(ds_log_container_name));
+    if (stop_rootfs(&c, 0) != 0)
+      ret = 1;
+    tok = strtok_r(NULL, ",", &sp);
   }
-
-  optind = 0;
-  while ((opt = getopt_long(argc, argv, optstring, long_options, NULL)) != -1) {
-    switch (opt) {
-    case 'r':
-      safe_strncpy(cfg->rootfs_path, optarg, sizeof(cfg->rootfs_path));
-      cfg->rootfs_img_path[0] = '\0';
-      cfg->is_img_mount = 0;
-      break;
-    case 'i':
-      safe_strncpy(cfg->rootfs_img_path, optarg, sizeof(cfg->rootfs_img_path));
-      cfg->rootfs_path[0] = '\0';
-      cfg->is_img_mount = 1;
-      break;
-    case 'n': {
-      /* Names were already captured by main's discovery pass; re-validate for
-       * identical error behavior and keep only the cfg copy. */
-      char scratch[4096];
-      if (parse_and_validate_names(optarg, scratch, sizeof(scratch)) < 0)
-        return -1;
-      /* "-n Ubuntu-24.04" finds the folder of "Ubuntu 24.04". Keep the name=
-       * spelling already loaded, or the next save renames the container. */
-      char want[256], have[256];
-      sanitize_container_name(optarg, want, sizeof(want));
-      sanitize_container_name(cfg->container_name, have, sizeof(have));
-      if (strcmp(want, have) != 0)
-        safe_strncpy(cfg->container_name, optarg, sizeof(cfg->container_name));
-      break;
-    }
-    case 'h':
-      safe_strncpy(cfg->hostname, optarg, sizeof(cfg->hostname));
-      break;
-    case 'E':
-      safe_strncpy(cfg->env_file, optarg, sizeof(cfg->env_file));
-      break;
-    case 'u':
-      /* Captured by main's discovery pass; nothing to re-apply here. */
-      break;
-    case 'd':
-      safe_strncpy(cfg->dns_servers, optarg, sizeof(cfg->dns_servers));
-      break;
-    case 'f':
-      cfg->foreground = 1;
-      break;
-    case 'H':
-      cfg->hw_access = 1;
-      break;
-    case 'X':
-      cfg->x11 = 1;
-      break;
-    case 271:
-      free(cfg->tx11_extra_flags);
-      cfg->tx11_extra_flags = optarg[0] ? strdup(optarg) : NULL;
-      break;
-    case 270:
-      cfg->virgl = 1;
-      break;
-    case 272:
-      free(cfg->virgl_extra_flags);
-      cfg->virgl_extra_flags = optarg[0] ? strdup(optarg) : NULL;
-      break;
-    case 273:
-      cfg->pulseaudio = 1;
-      break;
-    case 283:
-      cfg->anland = 1;
-      break;
-    case 274:
-      safe_strncpy(cfg->gateway_container, optarg,
-                   sizeof(cfg->gateway_container));
-      break;
-    case 275:
-      safe_strncpy(cfg->gateway_net, optarg, sizeof(cfg->gateway_net));
-      break;
-    case 276:
-      safe_strncpy(cfg->gateway_lan_ifname, optarg,
-                   sizeof(cfg->gateway_lan_ifname));
-      break;
-    case 277:
-      safe_strncpy(cfg->gateway_bridge, optarg, sizeof(cfg->gateway_bridge));
-      break;
-    case 281:
-      if (strlen(optarg) >= IFNAMSIZ) {
-        ds_error("--macvlan-parent interface name is too long: %s", optarg);
-        return -1;
-      }
-      safe_strncpy(cfg->macvlan_parent, optarg, sizeof(cfg->macvlan_parent));
-      break;
-    case 282:
-      cfg->macvlan_mode = ds_parse_macvlan_mode(optarg);
-      if (!cfg->macvlan_mode) {
-        ds_error("Unknown --macvlan-mode '%s'. Valid options: bridge, "
-                 "private, vepa, passthru",
-                 optarg);
-        return -1;
-      }
-      break;
-    case 'I':
-      cfg->disable_ipv6 = 1;
-      break;
-    case 'S':
-      cfg->android_storage = 1;
-      break;
-    case 'P':
-      cfg->selinux_permissive = 1;
-      break;
-    case 279:
-      cfg->sandboxing_allowed = 1;
-      break;
-    case 278:
-      cfg->allow_vts = 1;
-      break;
-    case 284:
-      cfg->allow_swap = 1;
-      break;
-    case 'V':
-      cfg->volatile_mode = 1;
-      break;
-    case 'B': {
-      /* Tokenize a copy: strtok_r on optarg writes NULs into argv, which
-       * would corrupt the second pass restart runs over the same argv. */
-      char *dup = strdup(optarg);
-      if (!dup)
-        return -1;
-      char *saveptr;
-      char *token = strtok_r(dup, ",", &saveptr);
-      while (token) {
-        char *sep = strchr(token, ':');
-        if (!sep) {
-          ds_error("Invalid bind mount format: %s (expected SRC:DEST[:ro])",
-                   token);
-          free(dup);
-          return -1;
-        }
-        *sep = '\0';
-        const char *src = token;
-        char *rest = sep + 1;
-
-        /* Parse optional :ro flag after dest */
-        int ro = 0;
-        char *flag_sep = strchr(rest, ':');
-        if (flag_sep) {
-          *flag_sep = '\0';
-          ro = (strcmp(flag_sep + 1, "ro") == 0) ? 1 : 0;
-        }
-        const char *dest = rest;
-
-        if (dest[0] != '/') {
-          ds_error("Bind destination must be an absolute path: %s", dest);
-          free(dup);
-          return -1;
-        }
-        if (!validate_bind_destination(dest)) {
-          ds_error("Unsafe bind destination '%s': it must name a path inside "
-                   "the container, not / itself, with no '.', '..' or control "
-                   "characters.",
-                   dest);
-          free(dup);
-          return -1;
-        }
-        if (ds_config_add_bind(cfg, src, dest, ro) < 0) {
-          free(dup);
-          return -1;
-        }
-        token = strtok_r(NULL, ",", &saveptr);
-      }
-      free(dup);
-      break;
-    }
-    case 'v':
-      print_usage();
-      return 1;
-    case 257: {
-      int mode = ds_parse_net_mode(optarg);
-      if (mode < 0) {
-        ds_error("Unknown network mode: '%s'. Valid options: host, nat, none, "
-                 "gateway, macvlan",
-                 optarg);
-        return -1;
-      }
-      cli_net_mode = (enum ds_net_mode)mode;
-      cfg->net_mode = cli_net_mode;
-      break;
-    }
-    case 264:
-      parse_privileged(optarg, cfg);
-      break;
-
-    case 258: {
-      /* --port HOST:CONTAINER[/proto]  (comma-separated list allowed), supports
-       * ranges */
-      char tmp[1024];
-      safe_strncpy(tmp, optarg, sizeof(tmp));
-      char *saveptr;
-      char *tok = strtok_r(tmp, ",", &saveptr);
-      while (tok) {
-        if (cfg->port_forward_count >= DS_MAX_PORT_FORWARDS) {
-          ds_error("Too many --port mappings (max %d)", DS_MAX_PORT_FORWARDS);
-          return -1;
-        }
-
-        while (*tok == ' ' || *tok == '\t')
-          tok++;
-
-        struct ds_port_forward *pf =
-            &cfg->port_forwards[cfg->port_forward_count];
-        memset(pf, 0, sizeof(*pf));
-        strncpy(pf->proto, "tcp", sizeof(pf->proto));
-
-        /* Strip optional /proto suffix */
-        char *slash = strchr(tok, '/');
-        if (slash) {
-          *slash = '\0';
-          strncpy(pf->proto, slash + 1, sizeof(pf->proto) - 1);
-          pf->proto[sizeof(pf->proto) - 1] = '\0';
-          if (strcmp(pf->proto, "tcp") != 0 && strcmp(pf->proto, "udp") != 0) {
-            ds_error("Invalid protocol '%s' in --port (use tcp or udp)",
-                     pf->proto);
-            return -1;
-          }
-        }
-
-        /* Split HOST:CONTAINER or symmetric PORT */
-        char *host_side = tok;
-        char *cont_side = tok;
-        char *colon = strchr(tok, ':');
-        if (colon) {
-          *colon = '\0';
-          cont_side = colon + 1;
-        }
-
-        int valid = 1;
-        /* Host side parsing */
-        {
-          char *dash = strchr(host_side, '-');
-          if (dash) {
-            int a = atoi(host_side), b = atoi(dash + 1);
-            if (a <= 0 || a > 65535 || b < a || b > 65535) {
-              ds_error("Invalid host port range '%s' in --port", host_side);
-              valid = 0;
-            } else {
-              pf->host_port = (uint16_t)a;
-              pf->host_port_end = (uint16_t)b;
-            }
-          } else {
-            int p = atoi(host_side);
-            if (p <= 0 || p > 65535) {
-              ds_error("Invalid host port '%s' in --port", host_side);
-              valid = 0;
-            } else {
-              pf->host_port = (uint16_t)p;
-              pf->host_port_end = 0;
-            }
-          }
-        }
-
-        /* Container side parsing */
-        if (valid) {
-          char *dash = strchr(cont_side, '-');
-          if (dash) {
-            int a = atoi(cont_side), b = atoi(dash + 1);
-            if (a <= 0 || a > 65535 || b < a || b > 65535) {
-              ds_error("Invalid container port range '%s' in --port",
-                       cont_side);
-              valid = 0;
-            } else {
-              pf->container_port = (uint16_t)a;
-              pf->container_port_end = (uint16_t)b;
-            }
-          } else {
-            int p = atoi(cont_side);
-            if (p <= 0 || p > 65535) {
-              ds_error("Invalid container port '%s' in --port", cont_side);
-              valid = 0;
-            } else {
-              pf->container_port = (uint16_t)p;
-              pf->container_port_end = 0;
-            }
-          }
-        }
-
-        if (!valid) {
-          return -1;
-        }
-
-        /* Width mismatch check */
-        int hw = pf->host_port_end ? (pf->host_port_end - pf->host_port) : 0;
-        int cw = pf->container_port_end
-                     ? (pf->container_port_end - pf->container_port)
-                     : 0;
-        if (hw != cw) {
-          ds_error(
-              "Port range width mismatch in --port: host %d vs container %d",
-              hw + 1, cw + 1);
-          return -1;
-        }
-
-        /* Conflict/Intersection check - Venn diagram logic:
-         * Reject if host OR container ranges overlap with any existing rule
-         * of the same protocol.  Two ranges [s1,e1] and [s2,e2] overlap
-         * iff s1 <= e2 && s2 <= e1. */
-        for (int i = 0; i < cfg->port_forward_count; i++) {
-          struct ds_port_forward *ex = &cfg->port_forwards[i];
-          if (strcmp(ex->proto, pf->proto) != 0)
-            continue;
-
-          /* Exact duplicate - silently skip */
-          if (pf->host_port == ex->host_port &&
-              pf->host_port_end == ex->host_port_end &&
-              pf->container_port == ex->container_port &&
-              pf->container_port_end == ex->container_port_end) {
-            goto skip_tok;
-          }
-
-          /* Host-side overlap */
-          uint16_t hs1 = pf->host_port,
-                   he1 = pf->host_port_end ? pf->host_port_end : pf->host_port;
-          uint16_t hs2 = ex->host_port,
-                   he2 = ex->host_port_end ? ex->host_port_end : ex->host_port;
-          int host_overlap = (hs1 <= he2 && hs2 <= he1);
-
-          /* Container-side overlap */
-          uint16_t cs1 = pf->container_port, ce1 = pf->container_port_end
-                                                       ? pf->container_port_end
-                                                       : pf->container_port;
-          uint16_t cs2 = ex->container_port, ce2 = ex->container_port_end
-                                                       ? ex->container_port_end
-                                                       : ex->container_port;
-          int cont_overlap = (cs1 <= ce2 && cs2 <= ce1);
-
-          if (host_overlap || cont_overlap) {
-            char pf_str[32], ex_str[32];
-            const char *side = host_overlap ? "Host" : "Container";
-
-            if (host_overlap) {
-              snprintf(pf_str, sizeof(pf_str), "%u%s%u", pf->host_port,
-                       pf->host_port_end ? "-" : "", pf->host_port_end);
-              snprintf(ex_str, sizeof(ex_str), "%u%s%u", ex->host_port,
-                       ex->host_port_end ? "-" : "", ex->host_port_end);
-            } else {
-              snprintf(pf_str, sizeof(pf_str), "%u%s%u", pf->container_port,
-                       pf->container_port_end ? "-" : "",
-                       pf->container_port_end);
-              snprintf(ex_str, sizeof(ex_str), "%u%s%u", ex->container_port,
-                       ex->container_port_end ? "-" : "",
-                       ex->container_port_end);
-            }
-
-            ds_warn("%s port conflict: %s/%s overlaps with existing "
-                    "mapping %s/%s - skipping",
-                    side, pf_str, pf->proto, ex_str, ex->proto);
-            goto skip_tok;
-          }
-        }
-
-        cfg->port_forward_count++;
-
-      skip_tok:
-        tok = strtok_r(NULL, ",", &saveptr);
-      }
-      break;
-    }
-
-    case 259: {
-      /* --upstream wlan0,rmnet*  (comma-separated, wildcards allowed).  Pins
-       * NAT WAN to this list in priority order and disables auto-detection. */
-      if (ds_parse_iface_csv(optarg, cfg->upstream_ifaces,
-                             &cfg->upstream_iface_count,
-                             DS_MAX_UPSTREAM_IFACES) > 0) {
-        ds_error("Too many --upstream interfaces (max %d)",
-                 DS_MAX_UPSTREAM_IFACES);
-        return -1;
-      }
-      break;
-    }
-
-    case 260:
-      /* --force-cgroupv1: escape hatch to legacy hierarchy */
-      cfg->force_cgroupv1 = 1;
-      break;
-
-    case 262: {
-      /* --nat-ip: static container IP inside the NAT subnet.
-       * Only a basic format check here - subnet + uniqueness validation
-       * happens in ds_net_resolve_static_ip() inside start_rootfs(). */
-      char _errbuf[128];
-      if (ds_net_validate_static_ip(optarg, _errbuf, sizeof(_errbuf)) != 0) {
-        ds_error("--nat-ip '%s' is invalid: %s", optarg, _errbuf);
-        return -1;
-      }
-      safe_strncpy(cfg->static_nat_ip, optarg, sizeof(cfg->static_nat_ip));
-      break;
-    }
-
-    case 263:
-      /* --gpu: enable GPU acceleration in isolated tmpfs mode.
-       * Scans the host /dev for known GPU nodes and mknods them into the
-       * container's isolated /dev.  Safe to combine with --hw-access (which
-       * already does full GPU wiring). */
-      cfg->gpu_mode = 1;
-      break;
-    case 265:
-      /* --json: JSON output */
-      cfg->json_output = 1;
-      break;
-
-    case 266: {
-      long long v = ds_parse_size(optarg);
-      if (v < 4 * 1024 * 1024) {
-        ds_error("--memory: invalid or too small (min 4M): %s", optarg);
-        return -1;
-      }
-      cfg->memory_limit = v;
-      break;
-    }
-    case 267: {
-      char *end;
-      errno = 0;
-      double cpus = strtod(optarg, &end);
-      if (errno || end == optarg || *end != '\0' || cpus < 0.01) {
-        ds_error("--cpus: invalid value: %s", optarg);
-        return -1;
-      }
-      cfg->cpu_period = 100000;
-      cfg->cpu_quota = (long long)(cpus * cfg->cpu_period);
-      /* Enforce a strict minimum floor of 1000us (1ms) for the quota.
-       * Most kernels reject values smaller than this with EINVAL to prevent
-       * excessive scheduling overhead. */
-      if (cfg->cpu_quota < 1000) {
-        ds_error("--cpus: quota too small (min 0.01 cores / 1000us): %s",
-                 optarg);
-        return -1;
-      }
-      break;
-    }
-    case 268: {
-      char *end;
-      errno = 0;
-      long long p = strtoll(optarg, &end, 10);
-      /* Add a sane upper bound (4194304 = 2^22) matching the Linux kernel's
-       * default pid_max ceiling. Values above this are almost certainly
-       * user errors and would be rejected by the kernel with EINVAL. */
-      if (errno || end == optarg || *end != '\0' || p < DS_MIN_PIDS_LIMIT ||
-          p > 4194304LL) {
-        ds_error("--pids-limit: invalid value (must be %d..4194304): %s",
-                 DS_MIN_PIDS_LIMIT, optarg);
-        return -1;
-      }
-      cfg->pids_limit = p;
-      break;
-    }
-    case 269:
-      if (strchr(optarg, ' ')) {
-        ds_error("--init: path cannot contain spaces: %s", optarg);
-        return -1;
-      }
-      safe_strncpy(cfg->custom_init, optarg, sizeof(cfg->custom_init));
-      break;
-    default:
-      break;
-    }
-  }
-
-  return 0;
+  ds_log_container_name[0] = '\0';
+  return ret;
 }
 
 int main(int argc, char **argv) {
   int ret = 0;
   struct ds_config cfg;
   char raw_names[4096] = "";
-  /* CRITICAL: Zero all fields to avoid garbage pointer in dynamic arrays */
-  memset(&cfg, 0, sizeof(cfg));
-
-  /* Initialise pipe fds to -1 so accidental close(-1) is harmless */
-  cfg.net_ready_pipe[0] = cfg.net_ready_pipe[1] = -1;
-  cfg.net_done_pipe[0] = cfg.net_done_pipe[1] = -1;
-
-  /* DS_NET_HOST is the enum's zero value because the socketd wire format
-   * pins 0=host, so the zeroed struct must be corrected: NAT is the default,
-   * a saved config or --net overrides it below. */
-  cfg.net_mode = DS_NET_NAT;
+  ds_config_init(&cfg);
 
   safe_strncpy(cfg.prog_name, argv[0], sizeof(cfg.prog_name));
 
@@ -920,8 +200,17 @@ int main(int argc, char **argv) {
    * path like --conf=./file.conf would resolve against '/' in the re-exec'd
    * child.  Doing this here - while we still own the user's CWD - means every
    * subsequent getopt pass reads absolute paths, covering all execution modes.
+   * Everything after `run` is the container's command, whose -i, -E or -C
+   * mean something else entirely: `ffmpeg -i x` reached the container as
+   * `ffmpeg -i //x`. Only the words before it are ours to resolve.
    */
-  ds_resolve_argv_paths(argc - 1, argv + 1);
+  int own_args = argc - 1;
+  const char *word = ds_command_word(argc, argv);
+  if (word && strcmp(word, "run") == 0)
+    for (int k = 1; k < argc; k++)
+      if (argv[k] == word)
+        own_args = k - 1;
+  ds_resolve_argv_paths(own_args, argv + 1);
 
   /*
    * Multi-pass argument parsing:
@@ -937,8 +226,14 @@ int main(int argc, char **argv) {
 
   /* 1. Discovery Pass: Capture identity and command without permuting argv.
    * Using '-' at the start of optstring returns non-options as '1'. */
-  while ((opt = getopt_long(argc, argv, "-r:i:n:h:d:fHXPvVB:C:E:u:",
-                            long_options, NULL)) != -1) {
+  while ((opt = getopt_long(argc, argv, "-" DS_OPTSTRING, long_options,
+                            NULL)) != -1) {
+    if (opt == '?') {
+      /* opterr is 0, so this is the only word the user gets */
+      ds_report_bad_option(argv, cfg.prog_name);
+      ret = DS_EXIT_USAGE;
+      goto cleanup;
+    }
     if (opt == 1) { /* Non-option argument */
       if (!discovered_cmd) {
         discovered_cmd = optarg;
@@ -964,6 +259,16 @@ int main(int argc, char **argv) {
       safe_strncpy(run_user, optarg, sizeof(run_user));
     } else if (opt == 280) {
       run_stdin = 1;
+    } else if (opt == 286) {
+      /* Help needs neither root nor the daemon, so it must not reach either */
+      print_usage();
+      ret = 0;
+      goto cleanup;
+    } else if (opt == 287) {
+      /* Same as the version command, answered here for the same reason */
+      printf("v%s\n", DS_VERSION);
+      ret = 0;
+      goto cleanup;
     }
     /* Discover --net early so kernel probe can run before config load */
     if (opt == 257) {
@@ -978,6 +283,21 @@ int main(int argc, char **argv) {
       cfg.net_mode = (enum ds_net_mode)mode;
     }
   }
+  /* Checked before the root gate, which would answer a bare `droidspaces`
+   * with "root required" instead. optind sits past a `--`, so a command
+   * after one still counts. */
+  if (!discovered_cmd && optind >= argc) {
+    ds_error("Missing command. Run '%s help' for usage.", cfg.prog_name);
+    ret = DS_EXIT_USAGE;
+    goto cleanup;
+  }
+  /* A typo must not reach the daemon or the root gate, which would answer
+   * "root required" for a command that does not exist */
+  if (ds_check_command(discovered_cmd ? discovered_cmd : argv[optind],
+                       cfg.prog_name) < 0) {
+    ret = DS_EXIT_USAGE;
+    goto cleanup;
+  }
   optind = 0; /* Reset for next steps */
 
   /*
@@ -988,12 +308,11 @@ int main(int argc, char **argv) {
   int is_daemon_cmd = (discovered_cmd && strcmp(discovered_cmd, "daemon") == 0);
 
   /*
-   * Commands that do not require root access (docs, help, version) or
+   * Commands that do not require root access (help, version) or
    * must be run locally to avoid recursive loops (mode) are never proxied.
    */
   int is_no_root_cmd =
-      (discovered_cmd && (strcmp(discovered_cmd, "docs") == 0 ||
-                          strcmp(discovered_cmd, "help") == 0 ||
+      (discovered_cmd && (strcmp(discovered_cmd, "help") == 0 ||
                           strcmp(discovered_cmd, "version") == 0 ||
                           strcmp(discovered_cmd, "mode") == 0 ||
                           strcmp(discovered_cmd, "check") == 0));
@@ -1091,15 +410,7 @@ int main(int argc, char **argv) {
   /* 2. Override Pass: Apply CLI flags on top of config. It also handles
    * --reset internally, wiping the loaded config before the flags land. */
   int strict = (discovered_cmd && (strcmp(discovered_cmd, "run") == 0));
-  int orc = ds_apply_cli_overrides(argc, argv, &cfg, strict);
-  if (orc != 0) {
-    ret = (orc < 0) ? 1 : 0;
-    goto cleanup;
-  }
-  if (optind >= argc) {
-    ds_error(C_BOLD "Missing command" C_RESET);
-    ds_log("Run '" C_BOLD "%s help" C_RESET "' for usage information.",
-           cfg.prog_name);
+  if (ds_apply_cli_overrides(argc, argv, &cfg, strict) < 0) {
     ret = 1;
     goto cleanup;
   }
@@ -1114,6 +425,10 @@ int main(int argc, char **argv) {
     safe_strncpy(ds_log_container_name, cfg.container_name,
                  sizeof(ds_log_container_name));
   }
+
+  /* The NAT probe check runs stamps its verdict under Net/, so the workspace
+   * comes first. A non-root check cannot create it and mkdir_p stays quiet. */
+  ensure_workspace();
 
   /* Basic info commands */
   if (strcmp(cmd, "check") == 0) {
@@ -1130,19 +445,12 @@ int main(int argc, char **argv) {
     ret = 0;
     goto cleanup;
   }
-  if (strcmp(cmd, "docs") == 0) {
-    print_documentation(argv[0]);
-    ret = 0;
-    goto cleanup;
-  }
 
   if (strcmp(cmd, "mode") == 0) {
     printf("%s\n", ds_daemon_probe() ? "daemon" : "direct");
     ret = 0;
     goto cleanup;
   }
-
-  ensure_workspace();
 
   if (strcmp(cmd, "show") == 0) {
     ret = show_containers(&cfg);
@@ -1155,6 +463,13 @@ int main(int argc, char **argv) {
     goto cleanup;
   }
 
+  /* Pinned like runc does, not the caller's: setup creates the container's /
+   * (volatile), /run/droidspaces, bind parents and host cgroup dirs with
+   * literal modes, and init hands this to every service. A 077 root shell
+   * would lock every non-root user out. */
+  if (strcmp(cmd, "start") == 0 || strcmp(cmd, "restart") == 0)
+    umask(022);
+
   /* start/restart: single container only */
   if (strcmp(cmd, "start") == 0) {
     if (multi) {
@@ -1166,10 +481,6 @@ int main(int argc, char **argv) {
       ret = 1;
       goto cleanup;
     }
-    if (validate_kernel_version() < 0) {
-      ret = 1;
-      goto cleanup;
-    }
     if (check_requirements_hw(cfg.hw_access) < 0) {
       ret = 1;
       goto cleanup;
@@ -1177,9 +488,6 @@ int main(int argc, char **argv) {
     enforce_nat_safety(&cfg);
     print_ds_banner();
     ds_cgroup_host_bootstrap(cfg.force_cgroupv1);
-    if (cfg.container_name[0] == '\0' && cfg.rootfs_path[0])
-      generate_container_name(cfg.rootfs_path, cfg.container_name,
-                              sizeof(cfg.container_name));
     ret = start_rootfs(&cfg);
     goto cleanup;
   }
@@ -1223,20 +531,12 @@ int main(int argc, char **argv) {
   }
 
   if (strcmp(cmd, "enter") == 0) {
-    if (validate_kernel_version() < 0) {
-      ret = 1;
-      goto cleanup;
-    }
     const char *user = (optind + 1 < argc) ? argv[optind + 1] : "root";
     ret = enter_rootfs(&cfg, user);
     goto cleanup;
   }
 
   if (strcmp(cmd, "run") == 0) {
-    if (validate_kernel_version() < 0) {
-      ret = 1;
-      goto cleanup;
-    }
     /* run [--] <cmd>: a leading "--" fences off a command that itself starts
      * with a dash, the way env(1) takes it. */
     char **run_argv = argv + optind + 1;
@@ -1257,10 +557,9 @@ int main(int argc, char **argv) {
     goto cleanup;
   }
 
+  /* ds_check_command let it through, so its list and this chain disagree */
   ds_error("Unknown command: '%s'", cmd);
-  ds_log("Run '" C_BOLD "%s help" C_RESET "' for usage information.",
-         cfg.prog_name);
-  ret = 1;
+  ret = DS_EXIT_USAGE;
 
 cleanup:
   ds_config_free(&cfg);

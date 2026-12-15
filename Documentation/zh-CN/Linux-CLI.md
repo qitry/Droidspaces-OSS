@@ -59,7 +59,7 @@ keywords: droidspaces, cli, linux, container, command, line, reference, flags, c
 | `--net` | `nat`（默认）、`gateway`、`macvlan`、`host`、`none` | `net_mode` |
 | `--nat-ip` | `172.28.0.0/16` 内的固定地址，仅 NAT | `static_nat_ip` |
 | `--upstream` | 发送 NAT 流量所用的接口，逗号分隔，支持通配符 | `upstream_interfaces` |
-| `--port` | `[HOST:]CONTAINER[/tcp\|udp]`，范围写作 `a-b:a-b`，可重复，仅 NAT | `port_forwards` |
+| `--port` | `[HOST:]CONTAINER[/tcp\|udp\|tcp6\|udp6]`，范围写作 `a-b:a-b`，可重复，仅 NAT | `port_forwards` |
 | `-d`, `--dns` | 解析器，逗号分隔 | `dns_servers` |
 | `--disable-ipv6` | | `disable_ipv6` |
 | `--gateway` | 充当路由器的运行中容器，网关模式必需 | `gateway_container` |
@@ -124,7 +124,7 @@ cpu_period=100000
 allow_sandboxing=1
 ```
 
-布尔键取 `0` 或 `1`。后端不认识的键（例如 App 的 `run_at_boot`）会原样保留。容器运行时，它启动时使用的配置可以在容器内的 `/run/droidspaces/container.config` 看到。
+布尔键取 `0` 或 `1`。后端不认识的键（例如 App 的 `run_at_boot`）会原样保留。容器运行时，它启动时使用的配置可以在容器内的 `/run/droidspaces/container.config` 看到。这份副本是只读的，供容器内的脚本读取：修改它不会产生任何效果，因为主机从不读取它。
 
 ## 示例
 

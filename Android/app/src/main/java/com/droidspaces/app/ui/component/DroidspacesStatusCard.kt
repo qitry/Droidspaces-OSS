@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -27,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.droidspaces.app.util.AppUpdateInfo
+import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.util.SystemInfoManager
 import com.droidspaces.app.R
 
@@ -34,7 +34,6 @@ enum class DroidspacesStatus {
     Working,
     UpdateAvailable,
     NotInstalled,
-    Corrupted,
     ModuleMissing
 }
 
@@ -56,10 +55,10 @@ fun DroidspacesStatusCard(
     val kernelBlocked = isRootAvailable && !isKernelSupported && status == DroidspacesStatus.Working
 
     var droidspacesVersion by remember {
-        mutableStateOf(version ?: SystemInfoManager.getCachedDroidspacesVersion(context))
+        mutableStateOf(version ?: PreferencesManager.getInstance(context).cachedDroidspacesVersion)
     }
     var backendMode by remember {
-        mutableStateOf(if (isWorking) SystemInfoManager.getCachedBackendMode(context) else null)
+        mutableStateOf(if (isWorking) PreferencesManager.getInstance(context).cachedBackendMode else null)
     }
 
     LaunchedEffect(status, isRootAvailable, isKernelSupported, refreshTrigger) {
@@ -98,34 +97,23 @@ fun DroidspacesStatusCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left side: Status Beacon + Status Label
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier.size(10.dp),
-                        shape = CircleShape,
-                        color = if (isChecking) MaterialTheme.colorScheme.outline else accentColor
-                    ) {}
-                    Text(
-                        text = when {
-                            !isRootAvailable -> context.getString(R.string.root_unavailable)
-                            kernelBlocked -> context.getString(R.string.kernel_unsupported)
-                            isChecking -> context.getString(R.string.backend_checking)
-                            isWorking -> context.getString(R.string.backend_installed)
-                            status == DroidspacesStatus.UpdateAvailable -> context.getString(R.string.backend_update_available)
-                            else -> context.getString(R.string.backend_attention_required)
-                        }.uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.5.sp,
-                        color = accentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = when {
+                        !isRootAvailable -> context.getString(R.string.root_unavailable)
+                        kernelBlocked -> context.getString(R.string.kernel_unsupported)
+                        isChecking -> context.getString(R.string.backend_checking)
+                        isWorking -> context.getString(R.string.backend_installed)
+                        status == DroidspacesStatus.UpdateAvailable -> context.getString(R.string.backend_update_available)
+                        else -> context.getString(R.string.backend_attention_required)
+                    }.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.5.sp,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
 
                 // Right side: mode pill
                 if (isWorking && backendMode != null) {
@@ -146,7 +134,7 @@ fun DroidspacesStatusCard(
                         !isRootAvailable -> context.getString(R.string.root_unavailable)
                         kernelBlocked -> context.getString(R.string.kernel_unsupported)
                         status == DroidspacesStatus.NotInstalled -> context.getString(R.string.backend_not_installed)
-                        else -> context.getString(R.string.backend_corrupted)
+                        else -> context.getString(R.string.backend_not_installed) // ModuleMissing: the click leads to the installer too
                     },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,

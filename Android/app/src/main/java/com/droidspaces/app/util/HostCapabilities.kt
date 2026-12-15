@@ -139,7 +139,7 @@ data class HostCapabilities(
             val boot = bootId()
             val sameBoot = boot.isNotEmpty() && boot == prefs.cachedHostCapabilitiesBootId
             val cached = if (sameBoot) prefs.cachedHostCapabilities?.let { parse(context, it) } else null
-            val installed = SystemInfoManager.getCachedDroidspacesVersion(context)?.removePrefix("v")
+            val installed = prefs.cachedDroidspacesVersion?.removePrefix("v")
             if (cached != null && (installed == null || installed == cached.backendVersion)) {
                 if (_state.value == null) _state.value = cached
                 return@withContext
@@ -150,7 +150,7 @@ data class HostCapabilities(
         /** One root call. An older backend prints the text report here, which fails to parse and leaves the state alone. */
         suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
             try {
-                val result = Shell.cmd(ContainerCommandBuilder.buildCheckCommand()).exec()
+                val result = Root.read(ContainerCommandBuilder.buildCheckCommand())
                 if (!result.isSuccess) return@withContext
                 val json = result.out.joinToString("")
                 val caps = parse(context, json) ?: return@withContext

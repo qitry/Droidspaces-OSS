@@ -139,8 +139,8 @@ CONFIG_NETFILTER_XT_MATCH_STATE=y
 CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
 CONFIG_NETFILTER_XT_MATCH_MULTIPORT=y
 CONFIG_NETFILTER_XT_MATCH_HL=y
-CONFIG_NETFILTER_XT_TARGET_REJECT=y
 CONFIG_IP_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_TARGET_REJECT=y
 CONFIG_NETFILTER_XT_TARGET_LOG=y
 CONFIG_IP_NF_TARGET_ULOG=y
 CONFIG_NETFILTER_XT_MATCH_RECENT=y
@@ -229,7 +229,8 @@ CONFIG_IP6_NF_TARGET_MASQUERADE=y
 CONFIG_MACVLAN=y
 
 # UFW support
-CONFIG_NETFILTER_XT_TARGET_REJECT=y
+CONFIG_IP_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_TARGET_REJECT=y
 CONFIG_NETFILTER_XT_TARGET_LOG=y
 CONFIG_NETFILTER_XT_MATCH_RECENT=y
 
@@ -269,6 +270,25 @@ CONFIG_TMPFS_XATTR=y
 
 没有这两个选项，其他一切仍然可用。`--cpus` 和 `--pids-limit` 会被跳过并给出警告，App 会把这两个开关置灰。内存限制只需要 `CONFIG_MEMCG`，GKI 已经具备。要让受限容器不进入 swap，还需要 `CONFIG_MEMCG_SWAP`，并在 5.8 之前的内核命令行上加上 `swapaccount=1`（除非设置了 `CONFIG_MEMCG_SWAP_ENABLED`）；否则容器仍可能越过限制溢入 swap，启动日志会说明这一点，App 也会把 **允许交换空间（swap）** 置灰。
 
+## 如果你无法刷写内核
+
+引导加载程序已锁定，或只有临时 root 时，无法刷写内核。下面这些第三方项目改为在原厂 GKI 内核上加载内核模块，模拟缺失的 PID 和 IPC 命名空间：
+
+| 项目 | 适用于 |
+|------|--------|
+| [lkm4ctr](https://github.com/cyanmint/lkm4ctr) | GKI 5.10 到 6.18 |
+| [droid_lkm](https://github.com/Dere3046/_patchHarmony) | GKI 5.10 到 6.18 |
+| [Droidspaces-LKM](https://github.com/Shikochin/Droidspaces-LKM) | 6.12 内核的 PLZ110，另有适用于 GKI 5.10 到 6.18 的实验版本 |
+| [droidspaces-6.12-pmb110](https://github.com/ai-luo2006/droidspaces-6.12-pmb110) | 6.12 内核的一加 PMB110 |
+
+> [!WARNING]
+>
+> **Droidspaces 不支持这些模块。** 我们不接受来自使用这类模块的设备的错误报告，也不会为了让某个模块能用而修复或改动 Droidspaces。这完全由模块的开发者负责，遇到问题请向他们反馈。
+>
+> Droidspaces 团队没有审查过这些项目。它们会改动正在运行的内核：用错模块可能导致手机死机或重启，而且即使所有检查都通过，模拟的命名空间也可能无法像真正的命名空间那样隔离。使用风险自负。
+
+请使用为你的确切内核版本构建的模块。模块在重启后不会保持加载，每次都需要重新加载。
+
 ## 检查会看什么
 
 `droidspaces check` 和 App 的"要求"页面探测的是正在运行的内核，而不是它的配置。每项探测需要什么，以及缺少它时会失去什么：
@@ -280,6 +300,7 @@ CONFIG_TMPFS_XATTR=y
 | Seccomp | `CONFIG_SECCOMP`、`CONFIG_SECCOMP_FILTER` | 容器无法启动。 |
 | devtmpfs | `CONFIG_DEVTMPFS` | 硬件访问不可用。 |
 | Cgroup 命名空间、cgroup v2 | `CONFIG_CGROUPS`、cgroup v2 | systemd 容器行为异常。 |
+| 新挂载 API | 内核 5.2，`fsopen()` 及相关系统调用 | systemd 259 及更新版本会把服务凭据放在普通目录中，`ProtectProc=` 不起作用。在这类容器中，Droidspaces 会对这些调用返回 EPERM，让 systemd 走这些回退路径而不是失败，并为每个单元和登录 shell 设置 `LIBMOUNT_FORCE_MOUNT2=always`，让 `mount` 继续使用传统调用。经过环境重置运行的 `mount`（例如 `sudo`）需要把该变量传递下去。更旧的 systemd 不受影响。 |
 | Loop 设备、ext4 | `CONFIG_BLK_DEV_LOOP`、`CONFIG_EXT4_FS` | 稀疏镜像容器无法挂载。 |
 | PTY、devpts、epoll、signalfd | Android 上始终存在 | 交互式会话失败。 |
 | 网络命名空间、veth、网桥 | `CONFIG_NET_NS`、`CONFIG_VETH`、`CONFIG_BRIDGE` | 只有主机模式可用。仅缺少网桥时，NAT 会使用直连 veth。 |

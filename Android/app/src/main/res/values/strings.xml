@@ -56,7 +56,6 @@
     <string name="backend_installed">Backend: Installed</string>
     <string name="backend_update_available">Backend: Update available</string>
     <string name="backend_not_installed">Backend: Not installed</string>
-    <string name="backend_corrupted">Backend: Corrupted</string>
     <string name="root_unavailable">Root access is unavailable.</string>
     <string name="grant_root_message">Grant root access to continue exploring droidspaces !</string>
     <string name="unknown">Unknown</string>
@@ -111,7 +110,7 @@
     <string name="dynamic_color_description">Use Android 12+ Monet theming (Material You)</string>
     <string name="accent_color">Accent Color</string>
     <string name="daemon_mode">Daemon Mode</string>
-    <string name="daemon_mode_description">Run Droidspaces as a persistent system-level daemon to bypass seccomp blocks from Magisk/APatch, GrapheneOS, etc. This enables high-privilege operations by fetching and running commands from userspace (Reboot required).</string>
+    <string name="daemon_mode_description">Run Droidspaces as a persistent system-level daemon to bypass seccomp blocks from Magisk and APatch. This enables high-privilege operations by fetching and running commands from userspace (Reboot required).</string>
     <string name="symlink_integration">Integrate Droidspaces to the system path</string>
     <string name="symlink_integration_description">Create a symlink at /system/bin to access the droidspaces command in Android root shell. WARNING: ENABLING THIS CAUSES BOOTLOOP IF YOUR MOUNT SYSTEM IS OVERLAYFS meta modules. Only use this option when using Magic Mount-based mount system or kernel based "nomount" mount system (Reboot required)</string>
     <string name="about_section">About</string>
@@ -172,6 +171,7 @@
     <string name="cgroup_v1_option">Cgroup V1</string>
     <string name="privileged_option">Privileged</string>
     <string name="anland_option">Anland</string>
+    <string name="termux_x11_option">Termux:X11</string>
     <string name="userns_option">Sandboxing</string>
     <string name="installation_setup_summary">Installation Summary</string>
     <string name="review_configuration">Review Configuration</string>
@@ -189,6 +189,7 @@
     <string name="container_info">Container Info</string>
     <string name="distribution">Distribution</string>
     <string name="version">Version</string>
+    <string name="version_with_rev" translatable="false">%1$s (%2$s)</string>
     <string name="hostname">Hostname</string>
     <string name="ip_address">IP Address</string>
     <string name="uptime">Uptime</string>
@@ -235,6 +236,7 @@
     <string name="run_at_boot_description">Start container on boot</string>
     <string name="enable_anland">Anland Display</string>
     <string name="enable_anland_description">Show a Wayland desktop in the Anland app</string>
+    <string name="launch_x11_description">Show the X11 desktop in the Termux:X11 app</string>
     <string name="launch_anland_window">Launch</string>
     <string name="anland_not_installed">Not available. Needs the Anland 5.x app installed. Anland 6.x is not supported.</string>
     <string name="anland_needs_gpu">Needs GPU Access or Hardware Access.</string>
@@ -242,7 +244,7 @@
     <string name="x11_replaces_anland">Off while Configure Termux:X11 is on. A container uses one display path.</string>
     <string name="auto_boot_priority">Auto Boot Priority</string>
     <string name="auto_boot_priority_description">Order in which run-at-boot containers start</string>
-    <string name="auto_boot_priority_hint">Drag to reorder. Containers start top to bottom - put a gateway (e.g. OpenWRT) first so it boots before the containers that route through it.</string>
+    <string name="auto_boot_priority_hint">Drag to reorder. Containers start top to bottom - put a gateway (e.g. OpenWrt) first so it boots before the containers that route through it.</string>
     <string name="auto_boot_priority_empty">No containers have Run at Boot enabled.</string>
     <string name="reorder_handle">Drag to reorder</string>
     <string name="force_cgroupv1">Force Cgroup V1</string>
@@ -271,6 +273,13 @@
     <string name="limit_pids_value">%1$d PIDs</string>
     <string name="limit_pids_hint">Leave empty for no limit</string>
     <string name="limit_pids_error">At least %1$d</string>
+    <string name="limit_pin">Pin to cores</string>
+    <string name="limit_pin_off">Runs on any core</string>
+    <string name="limit_pin_value">Cores %1$s</string>
+    <string name="limit_pin_intro">Pick which cores the container runs on. Limit CPU sets how much time it gets, this sets where. A higher clock means a bigger core. With none picked, it runs on any core.</string>
+    <string name="limit_pin_core">Core %1$d</string>
+    <string name="limit_pin_clock">Up to %1$s GHz</string>
+    <string name="limit_pin_requirement">CONFIG_CPUSETS, and no cgroup_disable=cpuset on the kernel command line</string>
     <string name="limit_not_supported">Not supported by this kernel (needs %1$s)</string>
     <string name="limit_memory_requirement">CONFIG_MEMCG, and no cgroup_disable=memory on the kernel command line</string>
     <string name="limit_cpu_requirement">CONFIG_CFS_BANDWIDTH, and no cgroup_disable=cpu on the kernel command line</string>
@@ -316,7 +325,7 @@
     <string name="macvlan_mode_passthru">Passthru</string>
 
     <!-- Gateway networking mode -->
-    <string name="gateway_settings_description">Route this container through another container acting as a router (e.g. OpenWRT).</string>
+    <string name="gateway_settings_description">Route this container through another container acting as a router (e.g. OpenWrt).</string>
     <string name="gateway_container">Gateway Container</string>
     <string name="gateway_net">LAN Name</string>
     <string name="gateway_net_hint">lan</string>
@@ -325,7 +334,7 @@
     <string name="gateway_bridge">Host Bridge</string>
     <string name="gateway_bridge_hint">ds-lan</string>
     <string name="gateway_configure_intro">These control how this container plugs into the gateway\'s virtual LAN. The defaults work for a single LAN behind one gateway - change them only when running multiple LAN segments or more than one gateway.</string>
-    <string name="gateway_iface_explain">The interface name this connection shows up as INSIDE the gateway container (e.g. eth1 in OpenWRT). It must match the interface your gateway is set to serve DHCP on. Each separate segment on the same gateway needs its own unique name. Default: eth1.</string>
+    <string name="gateway_iface_explain">The interface name this connection shows up as INSIDE the gateway container (e.g. eth1 in OpenWrt). It must match the interface your gateway is set to serve DHCP on. Each separate segment on the same gateway needs its own unique name. Default: eth1.</string>
     <string name="gateway_net_explain">A label for this LAN segment. Containers that share the same gateway and LAN name join the same virtual switch and can see each other. Use a different name to spin up an isolated second segment. Default: lan.</string>
     <string name="gateway_bridge_explain">Name of the virtual switch created on the Android host. Leave empty to auto-name it from the LAN name (ds-&lt;lan&gt;). Only set this if you need an exact bridge name. Max 15 characters.</string>
     <string name="error_gateway_required">Select a gateway container</string>
@@ -499,6 +508,7 @@
     <string name="failed_to_save_override">Failed to save override</string>
     <string name="override_removed">Override removed.</string>
     <string name="failed_to_remove_override">Failed to remove override</string>
+    <string name="failed_to_load_override">Could not read the override, the container did not answer</string>
     <string name="edit_override_title">Edit Override · %1$s</string>
     <string name="delete_override">Delete override</string>
     <string name="save_override">Save override</string>

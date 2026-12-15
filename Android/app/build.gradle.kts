@@ -1,40 +1,8 @@
-import java.util.Properties
-import java.io.FileInputStream
-import java.util.Locale
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-}
-
-// Load keystore properties from local.properties or gradle.properties
-val keystorePropertiesFile = rootProject.file("local.properties")
-val keystoreProperties = Properties()
-if (keystorePropertiesFile.exists()) {
-    FileInputStream(keystorePropertiesFile).use {
-        keystoreProperties.load(it)
-    }
-}
-
-// Helper to extract version from C header
-fun getDSVersion(): String {
-    val headerFile = file("../../src/include/droidspace.h")
-    if (!headerFile.exists()) return "1.0.0"
-    
-    val pattern = Regex("#define\\s+DS_VERSION\\s+\"([^\"]+)\"")
-    var foundVersion = "1.0.0"
-    
-    headerFile.useLines { lines ->
-        for (line in lines) {
-            val match = pattern.find(line)
-            if (match != null) {
-                foundVersion = match.groupValues[1]
-                break
-            }
-        }
-    }
-    return foundVersion
 }
 
 // Every commit gets its own build number, so CI APKs between version bumps
@@ -45,7 +13,16 @@ val gitCommitCount = runCatching {
         .standardOutput.asText.get().trim().toInt()
 }.getOrDefault(0)
 
-val dsVersionName = getDSVersion()
+// Same string as GIT_REV in the Makefile, so the About row and the backend's
+// help name the same commit, with no -dirty mark for the same reason
+val gitRev = runCatching {
+    providers.exec { commandLine("git", "rev-parse", "--short=12", "HEAD") }
+        .standardOutput.asText.get().trim().ifEmpty { null }
+}.getOrNull() ?: "unknown"
+
+// One version for the app and the backend it ships: DS_VERSION from the C header
+val dsVersionName = Regex("#define\\s+DS_VERSION\\s+\"([^\"]+)\"")
+    .find(file("../../src/include/droidspaces.h").readText())?.groupValues?.get(1) ?: "1.0.0"
 // ponytail: 10000 commits per release before the suffix spills into the next slot; still monotonic, just ugly
 val dsVersionCodeVal = dsVersionName.split(".").let { parts ->
     try {
@@ -68,26 +45,19 @@ android {
         targetSdk = 34
         versionCode = dsVersionCodeVal
         versionName = dsVersionName
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
+        buildConfigField("String", "GIT_REV", "\"$gitRev\"")
     }
 
     signingConfigs {
-        // Use droidspaces.keystore for both debug and release
-        // Passwords are loaded from local.properties, gradle.properties, or environment variables
+        // droidspaces.keystore signs debug and release alike. The passwords come
+        // from -P, gradle.properties or ~/.gradle/gradle.properties.
         val keystoreFile = file("../../droidspaces.keystore")
-        val keystorePassword = keystoreProperties["KEYSTORE_PASSWORD"] as String? 
-            ?: project.findProperty("KEYSTORE_PASSWORD") as String? 
-            ?: ""
-        val keyAliasName = keystoreProperties["KEY_ALIAS"] as String?
-            ?: project.findProperty("KEY_ALIAS") as String?
-            ?: "droidspaces"
-        val actualKeyPassword = keystoreProperties["KEY_PASSWORD"] as String?
-            ?: project.findProperty("KEY_PASSWORD") as String?
-            ?: keystorePassword
+        val keystorePassword = providers.gradleProperty("KEYSTORE_PASSWORD").orNull ?: ""
+        if (keystorePassword.isEmpty() &&
+            rootProject.file("local.properties").let { it.exists() && it.readText().contains("KEYSTORE_PASSWORD") }
+        ) logger.warn("KEYSTORE_PASSWORD in local.properties is no longer read: move it, KEY_ALIAS and KEY_PASSWORD to ~/.gradle/gradle.properties or pass them with -P, or the release APK comes out unsigned")
+        val keyAliasName = providers.gradleProperty("KEY_ALIAS").orNull ?: "droidspaces"
+        val actualKeyPassword = providers.gradleProperty("KEY_PASSWORD").orNull ?: keystorePassword
 
         if (keystoreFile.exists() && keystorePassword.isNotEmpty()) {
             getByName("debug") {
@@ -108,47 +78,11 @@ android {
                 enableV3Signing = true
                 enableV4Signing = true
             }
-        } else {
-            // Fallback to default debug keystore or generate a temporary one
-            var fallbackKeystore = file(System.getProperty("user.home") + "/.android/debug.keystore")
-
-            if (!keystoreFile.exists() && !fallbackKeystore.exists()) {
-                println("WARNING: No keystore found. Generating temporary CI keystore...")
-                val ciKeystore = file("../../ci-debug.keystore")
-                if (!ciKeystore.exists()) {
-                    val dn = "CN=John Doe, OU=Mobile, O=Anonymized, L=Earth, ST=Galaxy, C=UN"
-                    project.exec {
-                        commandLine(
-                            "keytool", "-genkeypair",
-                            "-v",
-                            "-keystore", ciKeystore.absolutePath,
-                            "-alias", "droidspaces",
-                            "-keyalg", "RSA",
-                            "-keysize", "2048",
-                            "-validity", "10000",
-                            "-storetype", "JKS",
-                            "-storepass", "android",
-                            "-keypass", "android",
-                            "-dname", dn,
-                            "-sigalg", "SHA256withRSA"
-                        )
-                    }
-                }
-                fallbackKeystore = ciKeystore
-            }
-
-            println("Using fallback keystore: ${fallbackKeystore.absolutePath}")
-
-            getByName("debug") {
-                storeFile = fallbackKeystore
-                storePassword = "android"
-                keyAlias = if (fallbackKeystore.name.contains("ci-debug")) "droidspaces" else "androiddebugkey"
-                keyPassword = "android"
-            }
-            create("release") {
-                initWith(getByName("debug"))
-            }
         }
+        // No release key (a fork, a pull request): the release build type signs with
+        // the debug config below. AGP creates ~/.android/debug.keystore when that
+        // config's file is missing, as on a fresh runner, but only for the config
+        // named "debug", not for a copy of it under another name.
     }
 
     buildTypes {
@@ -159,17 +93,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Enable R8 full mode for maximum optimization
-            isDebuggable = false
-            isJniDebuggable = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         debug {
-            // Disable minification in debug for faster builds
-            isMinifyEnabled = false
-            isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    // res/xml/_generated_res_locale_config.xml, one entry per values-<locale>
+    // folder (a folder holding only a dimens override would count too) plus
+    // res/resources.properties' unqualifiedResLocale, wired into the manifest by
+    // AGP. LocaleHelper reads the same file for the language picker.
+    androidResources {
+        generateLocaleConfig = true
     }
 
     compileOptions {
@@ -179,20 +115,17 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
-        // Aggressive Kotlin compiler optimizations for maximum performance
         freeCompilerArgs += listOf(
-            "-opt-in=kotlin.RequiresOptIn",
-            "-Xinline-classes", // Enable inline classes for better performance
             "-Xno-param-assertions", // Remove parameter assertions in release builds
             "-Xno-call-assertions", // Remove call assertions in release builds
             "-Xno-receiver-assertions", // Remove receiver assertions in release builds
-            "-Xjvm-default=all", // Use JVM default methods for better interop
             "-Xbackend-threads=0" // Use all available threads for compilation
         )
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -200,115 +133,58 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    // AGP otherwise puts a dependency list, encrypted to Google Play's key, in the
+    // signing block. It differs on every build, so no rebuild could match a
+    // release, and F-Droid's scanner rejects it as a blob only Google can read.
+    dependenciesInfo {
+        includeInApk = false
+    }
 }
 
-// ---------------------------------------------------------------------------
-// Auto-generate language list from res/values-* directories.
-//
-// This task runs before every build and writes two files under build/:
-//   1. assets/supported_locales.txt  — read by LocaleHelper at runtime to
-//      build the in-app language picker dynamically.
-//   2. res/xml/locales_config.xml    — keeps the Android 13+ per-app
-//      language system setting in sync automatically.
-//
-// Detection rule: a values-XX directory is a translation if it contains a
-// strings.xml file (case-insensitive). This cleanly excludes non-language
-// qualifiers like values-night, values-v31, values-v33, etc., which never
-// carry strings.xml. No hardcoded exclusion list is needed.
-//
-// Adding a new language via Weblate: just merge the PR — the next build
-// picks it up with zero manual changes required.
-// ---------------------------------------------------------------------------
-// Build-generated assets and resources live here, registered as extra source
-// roots, so nothing the build rewrites ever shows up as a diff.
+// Build-generated assets live here, registered as an extra source root, so
+// nothing the build rewrites ever shows up as a diff.
 val generatedDir = layout.buildDirectory.dir("generated/droidspaces").get()
 android.sourceSets["main"].assets.srcDir(generatedDir.dir("assets"))
-android.sourceSets["main"].res.srcDir(generatedDir.dir("res"))
 
-tasks.register("generateSupportedLocalesList") {
-    val resDir = file("src/main/res")
-    val localesAsset = generatedDir.file("assets/supported_locales.txt").asFile
-    val localesConfig = generatedDir.file("res/xml/locales_config.xml").asFile
+val repo = rootProject.layout.projectDirectory.dir("..")
 
-    inputs.dir(resDir)
-    outputs.files(localesAsset, localesConfig)
-
-    doLast {
-        localesAsset.parentFile.mkdirs()
-        localesConfig.parentFile.mkdirs()
-
-        // Scan values-XX dirs; include only those with a strings.xml (any case)
-        val localeCodes = resDir.listFiles()
-            .orEmpty()
-            .filter { dir ->
-                dir.isDirectory &&
-                dir.name.startsWith("values-") &&
-                dir.listFiles().orEmpty().any { f ->
-                    f.name.equals("strings.xml", ignoreCase = true)
-                }
-            }
-            .mapNotNull { dir ->
-                val suffix = dir.name.removePrefix("values-")
-                // Convert Android qualifier format (pt-rBR) → BCP 47 (pt-BR)
-                // so java.util.Locale can validate it.
-                val bcp47 = suffix.replace(Regex("-r([A-Z])"), "-$1")
-                val locale = Locale.forLanguageTag(bcp47)
-                // Reject anything that doesn't parse as a real language subtag
-                if (locale.language.isNotEmpty()) suffix else null
-            }
-            .sorted()
-
-        // --- 1. assets/supported_locales.txt ---
-        localesAsset.writeText(localeCodes.joinToString("\n") + "\n")
-        println("generateSupportedLocalesList: wrote ${localeCodes.size} locales → $localeCodes")
-
-        // --- 2. res/xml/locales_config.xml ---
-        val sb = StringBuilder()
-        sb.appendLine("""<?xml version="1.0" encoding="utf-8"?>""")
-        sb.appendLine("""<locale-config xmlns:android="http://schemas.android.com/apk/res/android">""")
-        sb.appendLine("""    <locale android:name="en" />""") // default / fallback
-        localeCodes.forEach { code ->
-            val bcp47 = code.replace("-r", "-")
-            sb.appendLine("""    <locale android:name="$bcp47" />""")
-        }
-        sb.appendLine("""</locale-config>""")
-        localesConfig.writeText(sb.toString())
+// boot-module/module.prop carries the backend's version; the template lives
+// outside assets so the per-commit versionCode never shows up as a diff. The
+// autoboot script is the one init/ ships, so the two boot paths run one file.
+tasks.register<Copy>("generateBootModule") {
+    from("src/main/boot-module/module.prop") {
+        expand(mapOf("version" to dsVersionName, "versionCode" to dsVersionCodeVal))
     }
+    from(repo.file("init/android-service/vendor/bin/droidspaces_autoboot.sh"))
+    into(generatedDir.dir("assets/boot-module"))
+    inputs.property("version", dsVersionName)
+    inputs.property("versionCode", dsVersionCodeVal)
 }
 
-// ---------------------------------------------------------------------------
-// Sync boot-module/module.prop version with DS_VERSION from droidspace.h.
-// ---------------------------------------------------------------------------
-// The template lives outside assets so the per-commit versionCode never
-// shows up as a diff.
-val modulePropTemplate = file("src/main/boot-module/module.prop")
-
-tasks.register("generateModuleProp") {
-    val moduleProp = generatedDir.file("assets/boot-module/module.prop").asFile
-    inputs.file(modulePropTemplate)
-    inputs.property("dsVersionName", dsVersionName)
-    inputs.property("dsVersionCodeVal", dsVersionCodeVal)
-    outputs.file(moduleProp)
-
-    doLast {
-        moduleProp.parentFile.mkdirs()
-        val lines = modulePropTemplate.readLines().map { line ->
-            when {
-                line.startsWith("version=")     -> "version=v$dsVersionName"
-                line.startsWith("versionCode=") -> "versionCode=$dsVersionCodeVal"
-                else                             -> line
-            }
-        }
-        moduleProp.writeText(lines.joinToString("\n") + "\n")
-        println("generateModuleProp: version=v$dsVersionName versionCode=$dsVersionCodeVal")
-    }
+// The backend and the BusyBox the APK ships. make is incremental, so an unchanged
+// src/ costs one no-op per arch
+val phoneArches = listOf("aarch64", "armhf", "x86_64", "x86")
+val buildBackend = tasks.register<Exec>("buildBackend") {
+    workingDir(repo)
+    commandLine(listOf("make") + phoneArches + phoneArches.map { "busybox-$it" })
+    inputs.dir(repo.dir("src"))
+    inputs.dir(repo.dir("external/busybox"))
+    inputs.file(repo.file("Makefile"))
+    // A commit or a stash changes no source, but the binary prints the commit
+    inputs.property("gitRev", gitRev)
+    outputs.files(phoneArches.flatMap { listOf(repo.file("output/droidspaces-$it"), repo.file("output/busybox-$it")) })
+}
+val backendAssets = tasks.register<Sync>("backendAssets") {
+    from(buildBackend)
+    into(generatedDir.dir("assets/binaries"))
 }
 
 // Run before every build variant
 tasks.configureEach {
     if (name.startsWith("pre") && name.endsWith("Build")) {
-        dependsOn("generateSupportedLocalesList")
-        dependsOn("generateModuleProp")
+        dependsOn("generateBootModule")
+        dependsOn(backendAssets)
     }
 }
 
@@ -318,7 +194,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     // material3 1.4.0 stable stripped every Expressive API (wavy progress, LoadingIndicator,
     // ButtonGroup). 1.5.0-alpha18 is the alpha that promoted the wavy indicator to stable
     // and the last one built against Compose 1.11; alpha20 onward needs Compose 1.12.
@@ -350,7 +225,6 @@ dependencies {
 
     // Root execution - libsu
     implementation("com.github.topjohnwu.libsu:core:5.2.1")
-    implementation("com.github.topjohnwu.libsu:service:5.2.1")
     implementation("com.github.topjohnwu.libsu:io:5.2.1")
 
     // Coroutines - latest version for better performance
@@ -365,5 +239,7 @@ dependencies {
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // RootExecTest runs on the build machine, its sh standing in for su
+    testImplementation("junit:junit:4.13.2")
 }

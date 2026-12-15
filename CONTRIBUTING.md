@@ -19,6 +19,15 @@ cost 1,550 deleted lines and a class of host-root command injection bugs to undo
 [Reuse Inventory](#reuse-inventory) below exists so you never have to guess whether
 something already exists.
 
+## Non-goals
+
+**Hiding Droidspaces from root or integrity detectors is out of scope.** That covers apps
+such as Momo, Native Test, Duck Detector and Play Integrity, and every trace they look for:
+mounts in `mountinfo`, abstract sockets, `/dev/pts` nodes, network interfaces, process
+names. Droidspaces is a container runtime, and LXC and Docker don't hide themselves either.
+Issues and pull requests asking for this are closed without discussion. If you need it,
+keep it in your own fork.
+
 ## Platform Scope
 
 Droidspaces core must work correctly on both Android and Linux. These are not
@@ -110,25 +119,36 @@ sufficient.
 make native            # build for the host architecture
 make aarch64           # cross builds: aarch64, x86_64, armhf, x86, riscv64
 make debug-hardened    # ASan, UBSan, LSan build for chasing memory bugs
-make all-build         # every architecture, then syncs into the APK assets
+make all-build         # every architecture
 make all-tarball       # all-build plus a release tarball
+make bump NEW=x.y.z    # set DS_VERSION in droidspaces.h
 make format            # clang-format over src/, using the repo .clang-format
 make clean
 ```
 
-Bare `make` prints help and builds nothing. `make native` needs a musl toolchain; if it is
-missing, run `./install-musl.sh <arch>` as the error message tells you.
+Bare `make` prints help and builds nothing. Every build runs on an amd64 Debian 13, a machine
+or a container: `sudo scripts/debian-musl-cross.sh` installs the musl cross compilers for every
+arch from Debian's own packages, the way CI and F-Droid get theirs. Other distributions do not
+package musl for the phone arches, so on those, build in a Debian 13 container. The
+[`debian-container`](https://github.com/ravindu644/Droidspaces-OSS/releases?q=debian-container)
+release is one, rebuilt every week from `container/Debian-13-build.Dockerfile`: a Droidspaces
+rootfs with the toolchains, JDK, Android SDK and a warm gradle cache, where the `debian` user
+builds both halves. `container/build.sh` makes the same tarball locally.
 
-Useful options: `V=1` for full compiler command lines, `ENABLE_SOCKETD_BACKEND=0` for a
-minimal build without the private API bridge.
+The build is incremental: a header edit rebuilds only the objects that include it, and an
+unchanged arch is a no-op, so `make aarch64` after `make native` costs a full build once and
+nothing afterwards. Objects live under `output/.obj/<arch>`. A compiler or `CFLAGS` change is
+not tracked, so `make clean` after those.
+
+Useful options: `V=1` for full compiler command lines, `NO_STRIP=1` to keep symbols.
 
 The build runs with `-Wall -Wextra -Wpedantic -Werror` plus format, shadow, and truncation
 warnings. A warning is a build failure, not a review comment.
 
 Adding a new `.c` file means adding it to `SRCS` in the Makefile. There is no wildcard.
 
-The version string is scraped from `DS_VERSION` in `src/include/droidspace.h`. Bump it
-there, not in the Makefile.
+The version string is scraped from `DS_VERSION` in `src/include/droidspaces.h`. `make bump
+NEW=x.y.z` rewrites it; nothing else carries the version.
 
 ### Android app
 
@@ -139,14 +159,36 @@ From `Android/`:
 ./build.sh release     # signed release APK
 ```
 
-Use the script rather than calling gradle directly. It sets up the wrapper, cleans, and
-places the APK where the rest of the tooling expects it.
+Use the script rather than calling gradle directly. The APK build runs `make` for the four
+phone arches and packages `output/droidspaces-<arch>` and `output/busybox-<arch>` as generated
+assets, so it runs on Debian 13 like the backend build and never reads a binary you copied by
+hand. It also needs a JDK and the Android SDK: Debian's `openjdk-21-jdk-headless` and
+`sdkmanager` are what CI uses. BusyBox
+builds from the `external/busybox` submodule with `make busybox-<arch>`, so run
+`git submodule update --init` once after cloning.
 
 ### CI
 
 `.github/workflows/ci.yml` runs `make all-tarball`, `scripts/mkdeb.sh`, and the gradle
-release build. It does **not** check formatting, so running `make format` is your
-responsibility.
+release build on every push and pull request, then `make test` against the x86_64 build. The
+build runs in a Debian 13 container with `scripts/debian-musl-cross.sh`, Debian's JDK 21 and
+`sdkmanager`, the environment F-Droid rebuilds releases in, so keep it that way: a toolchain
+from anywhere else makes F-Droid's APK differ from ours. It does **not** check formatting, so
+running `make format` is your responsibility.
+
+A release is a tag: `make bump NEW=x.y.z`, commit, then push the tag `vx.y.z`. CI refuses a
+tag that does not match `DS_VERSION`, and publishes the APK, tarball, Debian packages and a
+`SHA256SUMS` file with a changelog of every commit since the previous tag.
+
+To announce it, `python3 scripts/release-post/release_post.py --theme <palette> --style <style>`
+renders the Telegram poster into `output/release-post/`, in any of the app's `ThemePalette`s and
+three styles (`cookies`, `rack`, `shapes`, or `all` of either). It reads the version, the logo
+and the palettes from the tree, so it needs no edits between releases.
+
+`python3 scripts/readme-hero/readme_hero.py` redraws the README hero in English and Chinese
+and the website's link preview (`output/readme-hero/og-image.png`, which goes to the site as
+`assets/images/og-image.png`). It reads the binary size from `README.md`, so rerun it when that
+changes, or with `--shot` when the terminal capture it shows gets old.
 
 ## Code Style
 
@@ -176,7 +218,7 @@ count++;
 install_policy_rules(cfg);
 ```
 
-The backend already does this well in places. `src/include/droidspace.h` documents ordering
+The backend already does this well in places. `src/include/security/security.h` documents ordering
 constraints (`ds_ksu_neutralize_root_escape` must run before `ds_seccomp_apply_minimal`, and
 says why), and `ds_bind_mount_socket` explains the `O_NOFOLLOW` choice in terms of the race
 it closes. That is the bar.
@@ -189,17 +231,22 @@ change in the wrong place is a second bug.
 ### C conventions
 
 - C89 block comments (`/* ... */`). There are no `//` comments in `src/`.
-- `static` by default. A function becomes non-static only when it is added to
-  `src/include/droidspace.h`.
+- `static` by default. A function becomes non-static only when its prototype is added to a
+  header: the folder's public header, `src/include/<folder>/<folder>.h`, under the
+  `/* file.c */` label of the file that defines it, or, when only that folder calls it, the
+  `internal.h` next to the folder's sources (`src/<folder>/internal.h`).
+- A new constant or type goes in the header of the folder that owns it (`net/net.h`,
+  `config/config.h` for `struct ds_config` and the types it embeds), even when other folders
+  use it. `src/include/droidspaces.h` is for project-wide ones.
 - New cross-module functions take the `ds_` prefix. Legacy un-prefixed names (`read_file`,
-  `mkdir_p`, `run_command`, `domount`) stay as they are; do not rename them and do not
+  `mkdir_p`, `run_command_quiet`, `domount`) stay as they are; do not rename them and do not
   imitate them for new work.
 - `is_*` for predicates, `check_*` for probes that may print, `setup_*` and `cleanup_*` for
   paired lifecycle, `print_*` for pure output, `free_*` for teardown.
 - Constants are `DS_` plus SCREAMING_SNAKE. Structs are `struct ds_*`. The `_t` suffix is
   only for typedefs.
-- Header guards are named `#ifndef DROIDSPACE_H` style with a matching
-  `#endif /* DROIDSPACE_H */`. No `#pragma once`.
+- Header guards are named `#ifndef DROIDSPACES_H` style with a matching
+  `#endif /* DROIDSPACES_H */`. No `#pragma once`.
 - There is no `xmalloc` family. Use plain `malloc` with an explicit NULL check, and prefer
   fixed-size buffers wherever the size is bounded. `struct ds_config` is almost entirely
   fixed-size for this reason.
@@ -230,7 +277,7 @@ change in the wrong place is a second bug.
 | `refactor:` | backend restructuring with no behavior change |
 | `feat:` | new backend features |
 | `docs:` | documentation |
-| `net:` `mount:` `seccomp:` `daemon:` `socketd:` | scoped backend subsystem changes |
+| `net:` `mount:` `seccomp:` `daemon:` | scoped backend subsystem changes |
 | `fix(security):` | anything security related, either half |
 
 ## Reuse Inventory
@@ -291,7 +338,7 @@ the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import 
 | `PrimaryActionBottomBar(label, icon, onClick, ...)` | `ui/component/PrimaryActionBottomBar.kt` | Any wizard or full screen "Next", "Install", "Continue" bar. Seven screens use it. The overload taking a `content` slot is for buttons that swap their contents |
 | `SaveActionBottomBar(isSaved, isSaving, canSave, onSave, ...)` | `ui/component/SaveActionBottomBar.kt` | A save bar with the save, saving and saved states |
 | `PullToRefreshWrapper(onRefresh) { ... }` | `ui/component/PullToRefreshWrapper.kt` | Any pull to refresh list or tab body |
-| `showSuccess/showError/showInfo(snackbarHostState, message)` | `ui/util/SnackbarUtils.kt` | All snackbars. Never call `showSnackbar` directly |
+| `showSuccess/showError(snackbarHostState, message)` | `ui/util/SnackbarUtils.kt` | All snackbars. Never call `showSnackbar` directly |
 | `FloatingActionButtonMenu` + `ToggleFloatingActionButton` | `ui/screen/ContainersScreen.kt` | A screen with more than one floating action. Copy that block, never stack FABs. See DESIGN.md "Floating action button" |
 
 ### Android: cards and list items
@@ -301,10 +348,12 @@ the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import 
 | `SettingsGroup { }` + `GroupHeader`, `GroupIntro`, `GroupDivider` | `ui/component/SettingsGroup.kt` | Any settings-style screen: one surface per section, rows flat inside, a header above |
 | `NavRow(title, onClick, icon, value, summary, danger, error)` | `ui/component/SettingsGroup.kt` | A row in a group that opens a page, showing the current value |
 | `RadioRow(title, description, selected, onClick)` | `ui/component/NetworkModePage.kt` | One option of a radio list in a group |
+| `DsRadioRow(label, selected, onClick, fontFamily, delete)` | `ui/component/DsRadioRow.kt` | One option of a single-select list in a dialog: the font and user pickers |
+| `DsSearchBar(query, onQueryChange, placeholder, ...)` | `ui/component/DsSearchBar.kt` | The search field above a filterable list |
 | `EntryRow(text, onDelete, ...)` / `AddEntryButton(label, onClick)` | `ui/component/ListEntryCards.kt` | Editable lists: the entries inside a group, the add button under it |
 | `GroupField { }` / `InlineWarning(text)` | `ui/component/ContainerConfigForm.kt` | A text field inside a group, padded like the rows; an error-tinted note inside one |
 | `screenGutter()`, `isCompactWidth()`, `isShortHeight()` | `ui/component/SettingsGroup.kt` | Margins and layout switches for narrow and short windows. See DESIGN.md "Small screens" |
-| `SettingsCard(title, onClick, icon, subtitleContent, trailing, below, ...)` | `ui/component/SettingsCard.kt` | A standalone card row outside a group |
+| `SettingsCard(title, onClick, icon, subtitleContent, trailing, ...)` | `ui/component/SettingsCard.kt` | A standalone card row outside a group |
 | `ToggleCard` | `ui/component/ToggleCard.kt` | A standalone switch card. Inside a group use `SwitchItem` |
 | `DsSlider(value, onValueChange, valueRange, ...)` | `ui/component/DsSlider.kt` | Any slider. Never restyle a raw `Slider` at the call site |
 | `SwitchItem` | `ui/component/SwitchItem.kt` | The switch row inside a `SettingsGroup`. See the duplicates note below |
@@ -326,7 +375,6 @@ the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import 
 | `LoadingIndicator`, `ContainedLoadingIndicator`, `MaterialShapes` | `androidx.compose.material3` | The Expressive indicators and shapes come from the library; `ui/util/LoadingIndicator.kt` only wraps the sizes |
 | `TerminalConsole(logs, isProcessing, maxHeight)` | `ui/component/TerminalConsole.kt` | Inline scrolling log view |
 | `ShimmerAnimation(enabled) { ... }` | `ui/component/TerminalConsole.kt` | Skeleton loading effect |
-| `PercentCircle(percent, size, strokeWidth, ...)` | `ui/component/PercentCircle.kt` | Circular percentage gauge. Currently unused, reuse it before writing another |
 
 ### Android: theme
 
@@ -361,7 +409,10 @@ conventions: 24.dp for dialog and screen horizontal padding, 16.dp for card inne
 | --- | --- | --- |
 | `ContainerCommandBuilder.quote(value)` | `util/ContainerCommandBuilder.kt` | **Every** dynamic value going into a root command. POSIX single-quote wrap that escapes embedded quotes |
 | `ContainerCommandBuilder.buildStart/Stop/Restart/Usage/GetIpCommand(...)` | same | Driving the backend binary. Do not assemble these by hand |
+| `ContainerCommandBuilder.buildDeleteCommand(path, useSparseImage)` | same | Deleting a container's files on uninstall. Clears the immutable and append-only flags a guest can leave in a directory rootfs, which stop a bare `rm -rf` |
 | `ContainerCommandBuilder.getConfigPath(container)` | same | The canonical container config path |
+| `Root.read(cmd, timeoutMs)` | `util/RootExec.kt` | A root command that changes nothing but can wait: it enters a container, asks the daemon, or touches a path the user picked. Its own `su` process, killed at the timeout, never queued |
+| `Root.change(cmd, timeoutMs, onLine)` | same | A root command that changes something. Its own `su` process, one change at a time in order, killed at the timeout. The named timeouts sit at the top of the file |
 | `ContainerOperationExecutor.executeCommand(command, operation, logger, ...)` | `util/ContainerOperationExecutor.kt` | Any long root command whose output must stream into the UI |
 | `ContainerOperationExecutor.checkCommandSuccess(command)` | same | Fire and check, no logging |
 | `ContainerLogger` / `ViewModelLogger(onLog)` | `util/ContainerLogger.kt` | The log sink every installer and executor takes |
@@ -369,13 +420,17 @@ conventions: 24.dp for dialog and screen horizontal padding, 16.dp for card inne
 | `Constants.getDroidspacesCommand()` | `util/Constants.kt` | Resolving the binary in PATH versus its full path |
 
 The global libsu configuration lives in `DroidspacesApplication.kt`. That is the only place
-it should be set.
+it should be set. Its shared shell runs one command at a time and has no timeout, so one
+command that never returns hangs every root call behind it (#359). `Shell.cmd` is therefore
+only for quick reads of host state that wait on no other process: a `test -f`, a `cat` of a
+file under our own workspace, `/proc` or `/sys`. Everything else goes through `Root`, and its
+caller handles a result whose `timedOut` is set.
 
 ### Android: validation and security
 
 | Symbol | Path | Use it when |
 | --- | --- | --- |
-| `ServiceManagerBase.isSafeServiceName(name)` | `util/ServiceManagerBase.kt` | Any service or unit name that came from inside a container, before it reaches a shell. Fails closed |
+| `ContainerInitManager.isSafeServiceName(name)` | `util/ContainerInitManager.kt` | Any service or unit name that came from inside a container, before it reaches a shell. Fails closed |
 | `ValidationUtils.validateContainerName` / `isSafeContainerName` / `normalizeContainerName` | `util/ValidationUtils.kt` | Container names. Normalize first, then validate. Both fail closed |
 | `ValidationUtils.validateHostname` / `sanitizeHostname` | same | Hostnames |
 | `ValidationUtils.validateConfigValues(config)` | same | Before writing a config. Rejects control characters in single-line values |
@@ -419,7 +474,7 @@ boundary.
 
 All four init managers share the same shape. The container name is always quoted through
 `ContainerCommandBuilder`, and the service name is always allow-listed through
-`ServiceManagerBase`.
+`ContainerInitManager.isSafeServiceName`.
 
 | Symbol | Path | Use it when |
 | --- | --- | --- |
@@ -427,7 +482,6 @@ All four init managers share the same shape. The container name is always quoted
 | `ContainerOpenRCManager` | `util/ContainerOpenRCManager.kt` | OpenRC services |
 | `ContainerProcdManager` | `util/ContainerProcdManager.kt` | procd services. The only manager that also allow-lists the action |
 | `ContainerRunitManager` | `util/ContainerRunitManager.kt` | runit services |
-| `ContainerProcessManager` | `util/ContainerProcessManager.kt` | Process list and kill inside a container |
 | `ContainerUsersManager` | `util/ContainerUsersManager.kt` | Container user list, cached |
 | `ContainerOSInfoManager` | `util/ContainerOSInfoManager.kt` | Distro name, version, icon, and live usage. `OSInfo.ramLabel(context)` is the one formatter for the RAM text, limit aware |
 | `ContainerUsageCollector` | `util/ContainerUsageCollector.kt` | CPU, RAM, uptime, IP in one call |
@@ -466,8 +520,8 @@ validation. Prefer the wrappers.
 | `RootfsDownloadManager` | `util/RootfsDownloadManager.kt` | Enqueueing, polling, and cancelling a rootfs download, plus battery exemption |
 | `ContainerInstaller.installContainer(...)` | `util/ContainerInstaller.kt` | Installing from a tarball. Validates, checks storage, extracts, writes config, cleans up on failure |
 | `SparseImageInstaller.extract(...)` | `util/SparseImageInstaller.kt` | The sparse image truncate, format, mount, extract, unmount lifecycle |
-| `BinaryInstaller` / `InstallationStep` | `util/BinaryInstaller.kt` | Installing the backend binary and signalling the daemon |
-| `ModuleInstaller` / `ModuleInstallationStep` | `util/ModuleInstaller.kt` | Installing the Magisk module |
+| `BinaryInstaller` | `util/BinaryInstaller.kt` | Installing the backend binary and signalling the daemon |
+| `ModuleInstaller` | `util/ModuleInstaller.kt` | Installing the Magisk module |
 | `SymlinkInstaller` | `util/SymlinkInstaller.kt` | Enabling and disabling the binary symlink |
 | `FilePickerUtils`, `IconUtils` | `util/` | File name resolution, distro icon lookup. `FilePickerUtils.realPath(context, uri)` turns a picked document into a path root can read or write in place, null for pipe-backed providers |
 
@@ -475,7 +529,7 @@ validation. Prefer the wrappers.
 
 | Symbol | Header line | Use it when |
 | --- | --- | --- |
-| `ds_log(fmt, ...)` | `droidspace.h` | Normal progress output |
+| `ds_log(fmt, ...)` | `core/core.h` | Normal progress output |
 | `ds_warn(fmt, ...)` | | Recoverable problem. Goes to stderr, never silenced |
 | `ds_error(fmt, ...)` | | Failure the caller handles |
 | `ds_die(fmt, ...)` | | Fatal. Logs then exits. Never write `fprintf` plus `exit` by hand |
@@ -484,7 +538,6 @@ validation. Prefer the wrappers.
 | `rotate_log(path, max_size)` | | Size-capped log rotation |
 | `write_monitor_debug_log(name, fmt, ...)` | | Logging from the detached monitor, file only |
 | `ds_open_container_log` / `ds_close_container_log` | | Tee `ds_log` output into the per-container log |
-| `ds_spawn_log_relay(fd, log_file, tag)` | | Timestamping a child's output into the logs directory |
 
 The debug channel is a bracket prefix, not a flag. A message starting with `[DEBUG]`,
 `[NET]`, `[CGROUP]`, `[SEC]`, `[IPT]`, `[VIRT]`, `[GPU]`, `[FW]`, `[DHCP]`, `[X11]`,
@@ -502,7 +555,7 @@ a verbosity flag.
 | `ds_format_uptime`, `ds_parse_size`, `ds_format_size` | Uptime strings, and byte counts like `1G` or `512M` |
 | `sanitize_container_name`, `validate_container_name`, `reject_container_name`, `parse_and_validate_names` | Container names from user input. `reject_container_name` is the one-call form for argument parsing |
 | `validate_bind_destination` | Rejecting bind targets that would clobber container internals |
-| `ds_shell_metachars` (`src/utils.c`) | The single source of truth for the rejected metacharacter set. Reference it, do not retype it |
+| `ds_shell_metachars` (`src/core/string.c`) | The single source of truth for the rejected metacharacter set. Reference it, do not retype it |
 
 ### C backend: files and paths
 
@@ -511,10 +564,12 @@ a verbosity flag.
 | `write_file_atomic(path, content)` | Anything persistent. `mkstemp` plus `fsync` plus `rename`, so a pre-planted symlink at a predictable temp name cannot win |
 | `write_file`, `read_file`, `write_all` | One-shot write, read to buffer, EINTR-safe full write. Never loop on bare `write()` |
 | `grep_file(path, pattern)` | Substring test over a file |
-| `mkdir_p`, `remove_recursive`, `copy_file` | The `mkdir -p`, `rm -rf`, and stream copy equivalents |
+| `mkdir_p`, `remove_recursive` | The `mkdir -p` and `rm -rf` equivalents |
 | `is_subpath(parent, child)` | Path escape validation. Realpath based, use this instead of `strncmp` |
 | `is_ramfs`, `is_mountpoint` | Filesystem type and mountpoint tests |
 | `build_proc_root_path(pid, suffix, buf, size)` | Building `/proc/<pid>/root/...` with truncation checked |
+| `ds_open_in_root(pid, path, flags)` | Opening a path inside a container's root one step at a time, refusing a symlink at any step and `..`. Every host write through `/proc/<pid>/root` goes through it: `O_NOFOLLOW` alone guards only the last step |
+| `proc_ppid(pid)`, `proc_uid(pid)` | Parent pid and real uid from `/proc/<pid>`. Use `proc_uid`, not `st_uid` of `/proc/<pid>`, which reads 0 for any non-dumpable process |
 | `ds_resolve_path_arg`, `ds_resolve_argv_paths` | Making user-supplied paths absolute before the daemonize boundary changes the working directory |
 | `access(path, F_OK)` | Existence checks. There is no wrapper and none is wanted |
 
@@ -526,14 +581,14 @@ influenced, copy the `ds_bind_mount_socket` pattern: open with `O_NOFOLLOW|O_CLO
 
 | Symbol | Use it when |
 | --- | --- |
-| `run_command`, `run_command_quiet`, `run_command_log` | Running an external binary. These are the only sanctioned way. There is no `system()` in this tree |
+| `run_command_quiet`, `run_command_log` | Running an external binary. These are the only sanctioned way. There is no `system()` in this tree |
 | `ds_spawn_daemon(child_fn, user_data, log_file, tag, label)` | Forking a long-lived helper. Verifies `execv` succeeded through a ready pipe and attaches a log relay |
 | `ds_daemon_child_preamble()` | First call inside such a child, while still root |
 | `ds_oom_protect()` | Best effort OOM score protection |
 | `ds_thread_create(tid, fn, arg)` | Starting a helper thread in a process that waits on a signalfd. The thread starts with every signal blocked, so it cannot take a signal meant for the main thread. Never call `pthread_create` directly in the monitor |
-| `ds_daemon_read_pid` / `write_pid` / `remove_pid`, `ds_resolve_daemon_pid` | Pidfile lifecycle. The read form liveness-checks the pid |
+| `ds_daemon_read_pid` / `write_pid` / `remove_pid` | Pidfile lifecycle. The read form liveness-checks the pid |
 | `ds_global_daemon_stop(...)` | Unified SIGTERM, poll, SIGKILL, reap, unlink teardown |
-| `wait_for_socket_or_death(pid, path, timeout_ms, interval_us)` | Waiting for a socket to appear. Bails early if the server dies. Use instead of a sleep loop |
+| `wait_for_socket_or_death(pid, path, timeout_ms, interval_us)` | Waiting for a socket to appear. Bails early if the server dies. Use instead of a sleep loop. `android/` only, from its `internal.h`: move the prototype to `android.h` if another folder needs it |
 | `ds_send_fd` / `ds_recv_fd` | SCM_RIGHTS descriptor passing |
 | `collect_pids`, `read_and_validate_pid` | Snapshotting `/proc`, and reading a pidfile with a liveness check |
 | `ds_container_lock(name, wait)` / `ds_container_unlock(fd)` | The per-container lifecycle lock, a `flock`. **Anything** that changes a container's on-disk state (pidfile, mount, cgroup) must hold it, the monitor included. Commands pass `wait=0` and report busy; the monitor passes `wait=1`. Decide what to do from the state you find while holding it |
@@ -546,10 +601,9 @@ influenced, copy the `ds_bind_mount_socket` pattern: open with `O_NOFOLLOW|O_CLO
 | Symbol | Use it when |
 | --- | --- |
 | `is_android()` | The mandatory gate for every Android-only or Linux-only path, both directions |
-| `is_running_in_termux()` | Termux environment |
 | `get_kernel_version`, `check_kernel_recommendation` | Version gating against `DS_MIN_KERNEL_MAJOR` and `DS_MIN_KERNEL_MINOR` |
 | `check_ns(flag, name)` | Probing whether a `CLONE_NEW*` namespace is usable. The network namespace is answered from `/proc/self/ns/net` alone: creating one to test it stalls the real `unshare` behind its teardown on kernels before 4.17 |
-| `ds_cgroup_v2_usable`, `ds_cgroup_kernel_supports_v2`, `ds_cgroup_host_is_v2` | cgroup generation gates |
+| `ds_cgroup_host_is_v2` | cgroup generation gate |
 | `ds_nl_probe_nat_capability(reason, size)` | Kernel bridge, veth, and NAT capability. Fork free. Run before any NAT setup. A full pass is remembered for the boot in `Net/nat_caps`, keyed by boot_id; anything less is probed again |
 | `ds_get_selinux_status()`, `is_systemd_rootfs(path)` | SELinux mode, and rootfs flavour |
 
@@ -562,7 +616,6 @@ whole tree. It is almost entirely fixed-size, with three heap-owned lists.
 | --- | --- |
 | `ds_config_load` / `ds_config_load_by_name` | Loading a config. Prefer the by-name form over building the path yourself |
 | `ds_config_save` / `ds_config_save_by_name` | Saving |
-| `ds_config_validate` | Before acting on a loaded config |
 | `ds_config_add_bind(cfg, src, dest, ro)` | The only way to add a bind mount. Grows, de-dups, validates |
 | `ds_config_free` | Teardown. It calls the three per-list free functions |
 | `sort_bind_mounts(cfg)` | Before applying binds, so parents mount before children |
@@ -570,15 +623,15 @@ whole tree. It is almost entirely fixed-size, with three heap-owned lists.
 | `ds_config_auto_path`, `apply_reset_config` | Deriving the default config path, and resetting |
 | `load_etc_environment`, `ds_env_boot_setup`, `ds_env_save`, `parse_env_file_to_config` | Environment file handling |
 
-A new config key must be added to **both** `ds_config_load()` and
-`ds_config_serialize_known()` in `src/config.c`. Miss the second and the key round-trips as
-an unknown line.
+A new config key must be added to **both** `ds_config_load()` in `src/config/load.c` and
+`ds_config_serialize_known()` in `src/config/save.c`. Miss the second and the next save drops
+its value.
 
 ### C backend: mount, cgroup, workspace, seccomp
 
 | Symbol | Use it when |
 | --- | --- |
-| `domount`, `domount_silent`, `bind_mount` | Mounting. Use these instead of raw `mount(2)` |
+| `domount`, `bind_mount` | Mounting. Use these instead of raw `mount(2)` |
 | `ds_apply_jail_mask(hw_access, privileged_mask)` | Masking `/proc` and `/sys` entries |
 | `setup_dev`, `create_devices`, `setup_devpts` | Device node setup |
 | `setup_custom_binds(cfg, rootfs)` | Applying `cfg->binds` |
@@ -589,13 +642,13 @@ an unknown line.
 | `ds_cgroup_ctrl_dir(ctrl, name, dir, size)` | Finding where a container's files for one controller live: its cgroup v2 dir, or the v1 hierarchy that owns the controller, wherever it is mounted. Returns the version. Never hardcode `/sys/fs/cgroup/...` or `/dev/memcg` for a controller file |
 | `ds_cgroup_apply_limits`, `ds_cgroup_get_limits`, `ds_cgroup_get_usage`, `print_cgroup_status` | Setting limits, reading back the ones in force, and usage. Report limits from `ds_cgroup_get_limits`, not from the config, which only says what was asked for |
 | `ds_cgroup_v1_setup`, `ds_cgroup_v1_join` | Giving a v1 container its own cgroup in every v1 hierarchy before the namespace is unshared, and moving the monitor in or out of them |
-| `ds_cg_word_in_list(list, name)` | Testing for a controller name. Do not `strstr` a controller list |
 | `get_workspace_dir`, `get_pids_dir`, `get_net_dir`, `get_logs_dir` | The only sanctioned way to build a workspace path. They switch between the Android and Linux roots |
 | `ensure_workspace` | Creating the tree |
-| `is_container_running`, `find_container_by_name`, `find_container_init_pid`, `is_container_init` | Container lookup |
+| `is_container_running`, `is_container_init`, `ds_cmd_get_pid` | Container lookup. A lost pidfile is healed from the monitor's answer, never from inside a guest |
 | `ds_feature_needs(offsetof(struct ds_config, field))` | The generic feature scanner. A new global daemon adds a two-line wrapper here, not a new scanner |
-| `ds_seccomp_apply_minimal`, `android_seccomp_setup` | The seccomp filters |
+| `ds_seccomp_apply_minimal`, `ds_seccomp_keyring_shim` | The seccomp filters |
 | `ds_ksu_neutralize_root_escape` | KernelSU hardening. Must run **before** `ds_seccomp_apply_minimal`, whose magic-reboot block would otherwise deny the reboot it needs |
+| `ds_seccomp_harden(cfg)` | Hardening a process that enters a container. Runs the three above in that order; drop capabilities after it |
 | `ds_apply_capability_hardening` | Capability dropping |
 
 ### C backend: networking
@@ -626,19 +679,27 @@ shell-out on the fast path. The netfilter helpers take an address family (`AF_IN
 | `ds_net_validate_static_ip`, `ds_net_check_ip_collision`, `ds_net_resolve_static_ip` | Static NAT IP handling. After `resolve`, the config must be saved to persist the result |
 | `ds_dhcp_server_start`, `ds_dhcp_server_stop` | The single-lease DHCP server. Stop it before veth teardown so the receive unblocks. Given an IPv6 prefix it also sends Router Advertisements |
 | `ds_ra_build`, `ds_ra_is_solicit` | The Router Advertisement frame and the solicitation test the DHCP thread uses. No link-layer option, on purpose |
-| `ds_get_dns_servers`, `ds_net_disable_tx_checksum` | DNS, checksum offload |
+| `ds_get_dns_servers`, `ds_net_prepare_host_veth` | DNS, and preparing a new host-side veth (TX checksum off, RPS) |
 
 ### C backend: security guards
 
 | Symbol | Contract |
 | --- | --- |
-| `ds_peer_authorized(fd, group_name)` | The only authorization gate in the tree. Allows root or a member of the group, but only when the peer shares our PID namespace. Every failure path denies. Callers are `src/daemon.c` and `src/socketd_bridge.c` |
+| `ds_peer_authorized(fd, group_name)` | The only authorization gate in the tree. Allows root or a member of the group, but only when the peer shares our PID namespace. Every failure path denies. The callers are `src/daemon/server.c` and `src/container/command.c`, which checks the clients of a monitor's command socket (its clients prove the server with `server_is_monitor` there) |
+| `ds_cmd_get_config(name, cfg, pid)`, `ds_cmd_get_pid(name)`, `ds_cmd_for_each(visit, arg)` | What a running container booted with and its init pid, from its monitor's command socket `@droidspaces/<name>/command`. The only source for either: the host never reads the guest's own copy |
 | `ds_peer_in_pidns(peer_pid)` | Must fail closed. A pid of zero is not translatable into our namespace, and a failed readlink means we cannot prove membership. Both deny. Failing open here let a caller recycle a dead pid and escape to host root |
 | `ds_bind_mount_socket(src, dst, uid, label)` | The symlink-race-safe write pattern for anything landing in a container-controlled directory |
-| `set_selinux_context`, `get_selinux_context`, `ds_selinux_dyntransition`, `ds_selinux_enter_domain`, `ds_drop_privileges`, `ds_resolve_termux_uid` | SELinux and privilege handling |
+| `set_selinux_context`, `get_selinux_context`, `ds_selinux_dyntransition`, `ds_selinux_enter_domain`, `ds_drop_privileges`, `ds_resolve_termux_uid` | SELinux and privilege handling. `ds_selinux_dyntransition`, `ds_drop_privileges` and `ds_resolve_termux_uid` are `android/` only, from its `internal.h` |
 
 Any comment on a security check that reads "cannot determine, so allow" is a bug. Inability
 to prove something at a trust boundary means deny.
+
+The host never acts on what a guest can write. Root inside a container is real root, so
+anything in its root, read through `/proc/<pid>/root`, is input from it. Ask the container's
+monitor (`ds_cmd_*`), read the host config, or look at the host's process tree
+(`is_valid_container_pid`) instead. Reads for display only (`os-release`), or for a choice
+that touches nothing but that container, are the exceptions. A write into a directory the
+container controls goes through `ds_open_in_root`.
 
 ## Known duplicates: do not add a third copy
 

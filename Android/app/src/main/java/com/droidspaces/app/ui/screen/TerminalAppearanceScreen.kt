@@ -1,9 +1,5 @@
 package com.droidspaces.app.ui.screen
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,29 +12,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,7 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.DsSlider
-import com.droidspaces.app.ui.component.SectionHeader
+import com.droidspaces.app.ui.component.GroupDivider
+import com.droidspaces.app.ui.component.GroupHeader
+import com.droidspaces.app.ui.component.NavRow
+import com.droidspaces.app.ui.component.SettingsGroup
 import com.droidspaces.app.ui.component.SwitchItem
 import com.droidspaces.app.ui.component.TerminalFontDialog
 import com.droidspaces.app.ui.theme.JetBrainsMono
@@ -105,9 +97,6 @@ fun TerminalAppearanceScreen(onBack: () -> Unit) {
         else FontInfo.displayName(file) to (FontInfo.family(file) ?: JetBrainsMono)
     }
 
-    val cardColor = if (darkTheme) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer
-    val cardBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-
     Scaffold(
         containerColor = Color.Transparent,
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -142,108 +131,68 @@ fun TerminalAppearanceScreen(onBack: () -> Unit) {
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            GroupHeader(context.getString(R.string.terminal_font))
 
-            SectionHeader(
-                text = context.getString(R.string.terminal_font),
-                modifier = Modifier.padding(start = 24.dp, bottom = 8.dp)
-            )
+            SettingsGroup {
+                // Font family lives in a dialog, like the env vars picker
+                // The font row opens a dialog, not a page.
+                NavRow(
+                    icon = Icons.Default.FontDownload,
+                    title = context.getString(R.string.terminal_font_family),
+                    value = fontSummary,
+                    valueFontFamily = fontFamily,
+                    onClick = { showFontDialog = true },
+                    chevron = false
+                )
 
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = cardColor,
-                border = cardBorder
-            ) {
-                Column {
-                    // Font family lives in a dialog, like the env vars picker
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Default.FontDownload,
-                                contentDescription = null
-                            )
-                        },
-                        headlineContent = {
+                GroupDivider()
+
+                // Plain layout rather than a ListItem: the slider needs the full row
+                // width and ListItem's fixed measure slots are the wrong home for it.
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.FormatSize,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = context.getString(R.string.terminal_font_family),
+                                text = context.getString(R.string.terminal_font_size),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
-                        },
-                        supportingContent = {
-                            Text(fontSummary, fontFamily = fontFamily)
-                        },
-                        trailingContent = {
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null
-                            )
-                        },
-                        modifier = Modifier.clickable { showFontDialog = true }
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                    // Plain layout rather than a ListItem: the slider needs the full row
-                    // width and ListItem's fixed measure slots are the wrong home for it.
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.FormatSize,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = context.getString(R.string.terminal_font_size),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = context.getString(R.string.terminal_font_size_description),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(16.dp))
                             Text(
-                                text = "${fontSizePx.roundToInt()} px",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                text = context.getString(R.string.terminal_font_size_description),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        DsSlider(
-                            value = fontSizePx,
-                            onValueChange = { fontSizePx = it },
-                            // Persist on release, not per drag tick
-                            onValueChangeFinished = {
-                                prefsManager.terminalFontSizePx = fontSizePx.roundToInt()
-                            },
-                            valueRange = FONT_SIZE_MIN_PX..FONT_SIZE_MAX_PX
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = "${fontSizePx.roundToInt()} px",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    DsSlider(
+                        value = fontSizePx,
+                        onValueChange = { fontSizePx = it },
+                        // Persist on release, not per drag tick
+                        onValueChangeFinished = {
+                            prefsManager.terminalFontSizePx = fontSizePx.roundToInt()
+                        },
+                        valueRange = FONT_SIZE_MIN_PX..FONT_SIZE_MAX_PX
+                    )
                 }
             }
+            GroupHeader(context.getString(R.string.terminal_section_theme))
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            SectionHeader(
-                text = context.getString(R.string.terminal_section_theme),
-                modifier = Modifier.padding(start = 24.dp, bottom = 8.dp, top = 8.dp)
-            )
-
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = cardColor,
-                border = cardBorder
-            ) {
+            SettingsGroup {
                 // Terminal Dark Mode - independent of the app-wide theme
                 SwitchItem(
                     icon = Icons.Default.Terminal,
@@ -256,46 +205,33 @@ fun TerminalAppearanceScreen(onBack: () -> Unit) {
                     }
                 )
             }
+            GroupHeader(context.getString(R.string.terminal_section_misc))
 
-            Spacer(modifier = Modifier.height(8.dp))
+            SettingsGroup {
+                // Opt-in: guards the X on a terminal tab against fat fingers
+                SwitchItem(
+                    icon = Icons.Default.Close,
+                    title = context.getString(R.string.terminal_confirm_close),
+                    summary = context.getString(R.string.terminal_confirm_close_description),
+                    checked = confirmClose,
+                    onCheckedChange = { checked ->
+                        prefsManager.terminalConfirmClose = checked
+                        confirmClose = checked
+                    }
+                )
 
-            SectionHeader(
-                text = context.getString(R.string.terminal_section_misc),
-                modifier = Modifier.padding(start = 24.dp, bottom = 8.dp, top = 8.dp)
-            )
+                GroupDivider()
 
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                shape = RoundedCornerShape(24.dp),
-                color = cardColor,
-                border = cardBorder
-            ) {
-                Column {
-                    // Opt-in: guards the X on a terminal tab against fat fingers
-                    SwitchItem(
-                        icon = Icons.Default.Close,
-                        title = context.getString(R.string.terminal_confirm_close),
-                        summary = context.getString(R.string.terminal_confirm_close_description),
-                        checked = confirmClose,
-                        onCheckedChange = { checked ->
-                            prefsManager.terminalConfirmClose = checked
-                            confirmClose = checked
-                        }
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-                    SwitchItem(
-                        icon = Icons.Default.Keyboard,
-                        title = context.getString(R.string.terminal_tap_keyboard),
-                        summary = context.getString(R.string.terminal_tap_keyboard_description),
-                        checked = tapKeyboard,
-                        onCheckedChange = { checked ->
-                            prefsManager.terminalTapKeyboard = checked
-                            tapKeyboard = checked
-                        }
-                    )
-                }
+                SwitchItem(
+                    icon = Icons.Default.Keyboard,
+                    title = context.getString(R.string.terminal_tap_keyboard),
+                    summary = context.getString(R.string.terminal_tap_keyboard_description),
+                    checked = tapKeyboard,
+                    onCheckedChange = { checked ->
+                        prefsManager.terminalTapKeyboard = checked
+                        tapKeyboard = checked
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

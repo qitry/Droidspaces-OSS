@@ -88,7 +88,6 @@ Droidspaces 在已 root 的 Android 手机或 Linux PC 上，以容器方式运�
 | [实用配方](Cool-things-you-can-do.md) | 用 Tailscale 把手机变成家庭服务器、在容器里跑 Docker，以及更多。 |
 | [故障排查](Troubleshooting.md) | 症状、原因和解决办法。 |
 | [社区支持的设备](community-supported-devices.md) | 已知可运行 Droidspaces 的手机及其内核源码。 |
-| [NixOS](Nix-NixOS.md) | 构建并配置 NixOS 容器。 |
 | [卸载](Uninstallation.md) | 从 Android 或 Linux 上移除 Droidspaces。 |
 
 ## 社区与贡献
@@ -104,7 +103,7 @@ Droidspaces 在已 root 的 Android 手机或 Linux PC 上，以容器方式运�
 ## 致谢
 
 - [LXC](https://github.com/lxc/lxc)，架构上的灵感来源。
-- [BusyBox](https://busybox.net/)，应用用于解压和初始化的静态二进制（[我们的构建](https://github.com/Droidspaces/busybox-droidspaces)）。
+- [BusyBox](https://busybox.net/)，应用用于解压和初始化的静态二进制（[我们的构建](https://github.com/Droidspaces/busybox-droidspaces)，提交 d14464f1）。
 - [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal)、[Termux](https://github.com/termux/termux-app) 和 [LXC-Manager](https://github.com/Container-On-Android/LXC-Manager)，终端模拟器后端。
 - [JetBrains Mono Nerd Font](https://github.com/ryanoasis/nerd-fonts)，应用中经过图标补丁的等宽字体，遵循 [SIL Open Font License 1.1](https://scripts.sil.org/OFL)。
 

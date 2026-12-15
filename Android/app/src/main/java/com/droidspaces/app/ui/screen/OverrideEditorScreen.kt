@@ -50,7 +50,11 @@ fun OverrideEditorScreen(
     var text by remember { mutableStateOf("") }
 
     LaunchedEffect(containerName, unitName) {
-        val existing = ContainerSystemdManager.getOverrideConf(containerName, unitName)
+        val existing = ContainerSystemdManager.getOverrideConf(containerName, unitName).getOrElse {
+            snackbarHostState.showError(context.getString(R.string.failed_to_load_override))
+            onNavigateBack()
+            return@LaunchedEffect
+        }
         hasExistingOverride = existing != null
         text = existing ?: OVERRIDE_TEMPLATE
         isLoading = false
@@ -87,53 +91,50 @@ fun OverrideEditorScreen(
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        // Title carries a unit name, so it stays small enough to survive one line.
-                        Text(
-                            context.getString(R.string.edit_override_title, unitName),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, context.getString(R.string.back))
-                        }
-                    },
-                    actions = {
-                        if (hasExistingOverride) {
-                            IconButton(onClick = { delete() }, enabled = !isSaving) {
-                                Icon(Icons.Default.Delete, context.getString(R.string.delete_override))
-                            }
-                        }
-                        IconButton(onClick = { save() }, enabled = !isSaving) {
-                            Icon(Icons.Default.Save, context.getString(R.string.save_override))
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-                )
-            },
-            snackbarHost = { DsSnackbarHost(snackbarHostState) },
-            containerColor = Color.Transparent
-        ) { padding ->
-            Box(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
-                if (isLoading) {
-                    FullScreenLoading()
-                } else {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        modifier = Modifier.fillMaxSize(),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-                        shape = RoundedCornerShape(16.dp),
-                        placeholder = { Text(context.getString(R.string.override_placeholder)) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    // Title carries a unit name, so it stays small enough to survive one line.
+                    Text(
+                        context.getString(R.string.edit_override_title, unitName),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
-                }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, context.getString(R.string.back))
+                    }
+                },
+                actions = {
+                    if (hasExistingOverride) {
+                        IconButton(onClick = { delete() }, enabled = !isSaving) {
+                            Icon(Icons.Default.Delete, context.getString(R.string.delete_override))
+                        }
+                    }
+                    IconButton(onClick = { save() }, enabled = !isSaving) {
+                        Icon(Icons.Default.Save, context.getString(R.string.save_override))
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+            )
+        },
+        snackbarHost = { DsSnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+            if (isLoading) {
+                FullScreenLoading()
+            } else {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxSize(),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
+                    shape = RoundedCornerShape(16.dp),
+                    placeholder = { Text(context.getString(R.string.override_placeholder)) }
+                )
             }
         }
     }

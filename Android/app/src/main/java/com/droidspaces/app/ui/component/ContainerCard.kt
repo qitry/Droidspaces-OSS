@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import com.droidspaces.app.util.ResourceLimits
@@ -67,17 +66,6 @@ fun ContainerCard(
     isExpanded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val onStart = actions.onStart
-    val onStop = actions.onStop
-    val onRestart = actions.onRestart
-    val onEdit = actions.onEdit
-    val onEnter = actions.onEnter
-    val onUninstall = actions.onUninstall
-    val onMigrate = actions.onMigrate
-    val onResize = actions.onResize
-    val onExport = actions.onExport
-    val onToggleExpand = actions.onToggleExpand
-    val onShowLogs = actions.onShowLogs
     val context = LocalContext.current
     val cardShape = RoundedCornerShape(20.dp)
 
@@ -87,9 +75,9 @@ fun ContainerCard(
             .clip(cardShape)
             .combinedClickable(
                 onClick = {
-                    if (container.isRunning) onEnter() else onToggleExpand()
+                    if (container.isRunning) actions.onEnter() else actions.onToggleExpand()
                 },
-                onLongClick = onToggleExpand,
+                onLongClick = actions.onToggleExpand,
                 indication = ripple(bounded = true),
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
             ),
@@ -129,7 +117,8 @@ fun ContainerCard(
                         text = container.name,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -137,7 +126,7 @@ fun ContainerCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(onClick = onShowLogs) {
+                    IconButton(onClick = actions.onShowLogs) {
                         Icon(Icons.AutoMirrored.Filled.Article, context.getString(R.string.view_logs), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
 
@@ -146,9 +135,9 @@ fun ContainerCard(
                         ContainerStatus.STOPPED -> context.getString(R.string.status_stopped) to MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                     }
 
-                    // The label keeps reporting the state; the dot spins while an operation
-                    // runs. Changing the label would change the pill's width and shove the
-                    // logs button around every time a container starts or stops.
+                    // A spinner stands in for the label while an operation runs. A
+                    // "STARTING" label would change the pill's width and shove the logs
+                    // button around every time a container starts or stops.
                     StatusPill(
                         label = statusText.uppercase(),
                         color = statusColor,
@@ -167,14 +156,15 @@ fun ContainerCard(
             val displayHostname = container.hostname.takeIf { it.isNotEmpty() } ?: container.name
             val hasSparseImage = container.useSparseImage && container.sparseImageSizeGB != null
             val netModeLabel = when (container.netMode) { "nat" -> context.getString(R.string.network_mode_nat_short); "none" -> context.getString(R.string.network_mode_none_short); "gateway" -> context.getString(R.string.network_mode_gateway_short); "macvlan" -> context.getString(R.string.network_mode_macvlan_short); else -> context.getString(R.string.network_mode_host_short) }
-            // Identity first, then what the container is given: disk, memory, CPU, processes.
+            // Identity first, then what the container is given, in the config form's order: disk, memory, processes, CPU, cores.
             val info = buildList {
                 add(rememberVectorPainter(Icons.Default.Computer) to displayHostname)
                 add(rememberVectorPainter(Icons.Default.Public) to netModeLabel)
                 if (hasSparseImage) add(painterResource(id = R.drawable.ic_disk) to context.getString(R.string.gb_size, container.sparseImageSizeGB ?: 0))
                 ResourceLimits.memoryLabel(context, container)?.let { add(rememberVectorPainter(Icons.Default.Memory) to it) }
-                ResourceLimits.cpuLabel(context, container)?.let { add(rememberVectorPainter(Icons.Default.Speed) to it) }
                 ResourceLimits.pidsLabel(context, container)?.let { add(rememberVectorPainter(Icons.Default.Tag) to it) }
+                ResourceLimits.cpuLabel(context, container)?.let { add(rememberVectorPainter(Icons.Default.Speed) to it) }
+                ResourceLimits.pinLabel(context, container.cpusetCpus)?.let { add(rememberVectorPainter(Icons.Default.PushPin) to it) }
             }
             val infoColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
             // FlowRow, not Row: six items do not fit one line on a narrow display, so
@@ -242,7 +232,7 @@ fun ContainerCard(
                                       else MaterialTheme.colorScheme.outlineVariant
 
                     Surface(
-                        onClick = if (container.isRunning) onStop else onStart,
+                        onClick = if (container.isRunning) actions.onStop else actions.onStart,
                         enabled = isStartEnabled || isStopEnabled,
                         modifier = Modifier.weight(1f).height(48.dp),
                         shape = RoundedCornerShape(16.dp),
@@ -271,7 +261,7 @@ fun ContainerCard(
                         val restartAccent = if (isRestartEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
 
                         Surface(
-                            onClick = onRestart,
+                            onClick = actions.onRestart,
                             enabled = isRestartEnabled,
                             modifier = Modifier.weight(1f).height(48.dp),
                             shape = RoundedCornerShape(16.dp),
@@ -313,41 +303,41 @@ fun ContainerCard(
                     Spacer(Modifier.height(12.dp))
 
                     ActionItem(
-                        icon = Icons.Default.Edit,
+                        icon = rememberVectorPainter(Icons.Default.Edit),
                         label = context.getString(R.string.edit_container_configuration),
                         tint = MaterialTheme.colorScheme.primary,
-                        onClick = { onEdit() }
+                        onClick = actions.onEdit
                     )
 
                     if (!container.useSparseImage) {
                         ActionItem(
-                            icon = painterResource(id = R.drawable.ic_disk),
+                            icon = painterResource(R.drawable.ic_disk),
                             label = context.getString(R.string.migrate_to_sparse_image),
                             tint = MaterialTheme.colorScheme.secondary,
-                            onClick = { onMigrate() }
+                            onClick = actions.onMigrate
                         )
                     } else {
                         ActionItem(
-                            icon = painterResource(id = R.drawable.ic_disk),
+                            icon = painterResource(R.drawable.ic_disk),
                             label = context.getString(R.string.resize_sparse_image),
                             tint = MaterialTheme.colorScheme.secondary,
-                            onClick = { onResize() }
+                            onClick = actions.onResize
                         )
                     }
 
                     ActionItem(
-                        icon = Icons.Default.FileDownload,
+                        icon = rememberVectorPainter(Icons.Default.FileDownload),
                         label = context.getString(R.string.export_container),
                         tint = MaterialTheme.colorScheme.tertiary,
-                        onClick = { onExport() }
+                        onClick = actions.onExport
                     )
 
                     ActionItem(
-                        icon = Icons.Default.Delete,
+                        icon = rememberVectorPainter(Icons.Default.Delete),
                         label = context.getString(R.string.uninstall_container_menu),
                         tint = MaterialTheme.colorScheme.error,
                         isBold = true,
-                        onClick = { onUninstall() }
+                        onClick = actions.onUninstall
                     )
                 }
             }
@@ -357,33 +347,11 @@ fun ContainerCard(
 
 @Composable
 private fun ActionItem(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    isBold: Boolean = false,
-    onClick: () -> Unit
-) = ActionItemLayout(label, tint, isBold, onClick) {
-    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-}
-
-@Composable
-private fun ActionItem(
     icon: Painter,
     label: String,
     tint: Color,
     isBold: Boolean = false,
     onClick: () -> Unit
-) = ActionItemLayout(label, tint, isBold, onClick) {
-    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-}
-
-@Composable
-private fun ActionItemLayout(
-    label: String,
-    tint: Color,
-    isBold: Boolean,
-    onClick: () -> Unit,
-    iconSlot: @Composable () -> Unit
 ) {
     Surface(
         onClick = onClick,
@@ -396,7 +364,7 @@ private fun ActionItemLayout(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            iconSlot()
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,

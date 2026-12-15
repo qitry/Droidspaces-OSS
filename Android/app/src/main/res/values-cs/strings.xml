@@ -7,7 +7,7 @@
     <string name="feat_overhead_desc">Komunikuje přímo s linuxovým jádrem hostitele. Bez hypervizoru a bez vrstvy virtuálního počítače.</string>
     <string name="feat_unkillable_title">Neukončitelné už z principu</string>
     <string name="feat_unkillable_desc">Podporuje nativní integraci s init.rc a dvouvrstvé démony v uživatelském prostoru. Nelze jej vůbec ukončit.</string>
-    <string name="feat_init_title">systemd / OpenWrt procd / OpenRC jako PID 1</string>
+    <string name="feat_init_title">systemd / OpenWrt procd / OpenRC / runit jako PID 1</string>
     <string name="feat_init_desc">Plná podpora inicializačních systémů. Skutečná správa služeb, nikoli simulované prostředí.</string>
     <string name="feat_isolation_title">Úplná izolace</string>
     <string name="feat_isolation_desc">Soukromý strom PID, tabulka připojení, název hostitele, IPC a hierarchie cgroup pro každý kontejner.</string>
@@ -37,7 +37,6 @@
     <string name="backend_installed">Backend: nainstalován</string>
     <string name="backend_update_available">Backend: je dostupná aktualizace</string>
     <string name="backend_not_installed">Backend: není nainstalován</string>
-    <string name="backend_corrupted">Backend: poškozen</string>
     <string name="root_unavailable">Přístup roota není dostupný.</string>
     <string name="grant_root_message">Chcete-li pokračovat v procházení aplikace Droidspaces, udělte přístup roota!</string>
     <string name="unknown">Neznámé</string>
@@ -176,7 +175,7 @@
     <string name="run_at_boot_description">Spustí kontejner při startu</string>
     <string name="auto_boot_priority">Priorita automatického spuštění</string>
     <string name="auto_boot_priority_description">Pořadí, ve kterém se spustí kontejnery nastavené ke spuštění při startu</string>
-    <string name="auto_boot_priority_hint">Pořadí změníte přetažením. Kontejnery se spouštějí shora dolů – bránu (např. OpenWRT) umístěte jako první, aby se spustila před kontejnery, které přes ni směrují provoz.</string>
+    <string name="auto_boot_priority_hint">Pořadí změníte přetažením. Kontejnery se spouštějí shora dolů – bránu (např. OpenWrt) umístěte jako první, aby se spustila před kontejnery, které přes ni směrují provoz.</string>
     <string name="auto_boot_priority_empty">Žádný kontejner nemá zapnuté spouštění při startu.</string>
     <string name="reorder_handle">Přetažením změníte pořadí</string>
     <string name="force_cgroupv1">Vynutit cgroup v1</string>
@@ -194,7 +193,7 @@
     <string name="network_mode_none_short">Žádná</string>
     <string name="network_mode_gateway">Brána (virtuální směrovač)</string>
     <string name="network_mode_gateway_short">Brána</string>
-    <string name="gateway_settings_description">Směruje tento kontejner přes jiný kontejner, který funguje jako směrovač (např. OpenWRT).</string>
+    <string name="gateway_settings_description">Směruje tento kontejner přes jiný kontejner, který funguje jako směrovač (např. OpenWrt).</string>
     <string name="gateway_container">Kontejner brány</string>
     <string name="gateway_net">Název sítě LAN</string>
     <string name="gateway_net_hint">lan</string>
@@ -203,7 +202,7 @@
     <string name="gateway_bridge">Most hostitele</string>
     <string name="gateway_bridge_hint">ds-lan</string>
     <string name="gateway_configure_intro">Tato nastavení určují, jak se kontejner připojí k virtuální síti LAN brány. Výchozí hodnoty fungují pro jednu síť LAN za jednou bránou – měňte je pouze při provozu více segmentů LAN nebo více bran.</string>
-    <string name="gateway_iface_explain">Název rozhraní, pod kterým se toto připojení zobrazí UVNITŘ kontejneru brány (např. eth1 v OpenWRT). Musí odpovídat rozhraní, na kterém má brána poskytovat DHCP. Každý samostatný segment stejné brány musí mít jedinečný název. Výchozí: eth1.</string>
+    <string name="gateway_iface_explain">Název rozhraní, pod kterým se toto připojení zobrazí UVNITŘ kontejneru brány (např. eth1 v OpenWrt). Musí odpovídat rozhraní, na kterém má brána poskytovat DHCP. Každý samostatný segment stejné brány musí mít jedinečný název. Výchozí: eth1.</string>
     <string name="gateway_net_explain">Označení tohoto segmentu LAN. Kontejnery se stejnou bránou a názvem sítě LAN se připojí ke stejnému virtuálnímu přepínači a navzájem se uvidí. Chcete-li vytvořit druhý izolovaný segment, použijte jiný název. Výchozí: lan.</string>
     <string name="gateway_bridge_explain">Název virtuálního přepínače vytvořeného na hostiteli Androidu. Ponecháte-li pole prázdné, název se vytvoří automaticky z názvu sítě LAN (ds-&lt;lan&gt;). Nastavujte jej pouze v případě, že potřebujete přesný název mostu. Nejvýše 15 znaků.</string>
     <string name="error_gateway_required">Vyberte kontejner brány</string>
@@ -296,8 +295,8 @@
     <string name="openrc_services">Služby OpenRC</string>
     <string name="openrc">OpenRC</string>
     <string name="init_system">Inicializační systém</string>
-    <string name="init_system_not_available">systemd/OpenWrt/OpenRC není dostupný</string>
-    <string name="init_system_not_available_desc">V tomto kontejneru není nainstalován systemd, OpenWrt/procd ani OpenRC</string>
+    <string name="init_system_not_available">systemd/OpenWrt/OpenRC/runit není dostupný</string>
+    <string name="init_system_not_available_desc">V tomto kontejneru není nainstalován systemd, OpenWrt/procd, runit ani OpenRC</string>
     <string name="fetching_services">Načítají se služby...</string>
     <string name="search_services">Hledat služby...</string>
     <string name="enabled_legend">Povolené</string>
@@ -685,4 +684,9 @@
     <string name="limit_swap_on">Může využívat swap zařízení nad rámec svého limitu paměti</string>
     <string name="limit_swap_off">Nepřekročí svůj limit paměti, swap zařízení zůstane volný</string>
     <string name="limit_swap_requirement">CONFIG_MEMCG_SWAP se zapnutým sledováním využití swapu</string>
+    <string name="runit_services">Služby runit</string>
+    <string name="runit">runit</string>
+    <string name="toggle_run_at_boot">Přepnout spouštění při startu</string>
+    <string name="termux_x11_option">Termux:X11</string>
+    <string name="launch_x11_description">Zobrazit plochu X11 v aplikaci Termux:X11</string>
 </resources>

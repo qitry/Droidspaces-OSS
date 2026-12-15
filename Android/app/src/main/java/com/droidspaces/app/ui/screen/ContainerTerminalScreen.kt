@@ -55,7 +55,7 @@ import com.droidspaces.app.util.ContainerUsersManager
 import com.droidspaces.app.util.FontInfo
 import com.droidspaces.app.util.PreferencesManager
 import java.io.File
-import com.droidspaces.app.ui.util.LoadingIndicator
+import com.droidspaces.app.ui.util.FullScreenLoading
 import com.droidspaces.app.ui.util.LoadingSize
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
@@ -70,6 +70,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.content.res.ResourcesCompat
 import com.droidspaces.app.R
+import com.droidspaces.app.ui.component.DsRadioRow
 
 private data class TerminalTab(
     val id: String,
@@ -148,7 +149,7 @@ fun ContainerTerminalScreen(
     var hostnameReady by remember { mutableStateOf(hostname != containerName.take(12)) }
     LaunchedEffect(containerName) {
         val resolved = ContainerOSInfoManager.getCachedOSInfo(containerName, context)?.hostname
-            ?: ContainerOSInfoManager.fetchAll(context)[containerName]?.hostname
+            ?: ContainerOSInfoManager.fetchAll(context)?.get(containerName)?.hostname
         if (resolved != null) hostname = resolved
         hostnameReady = true
     }
@@ -185,9 +186,8 @@ fun ContainerTerminalScreen(
 
     // Users change from inside the container (adduser in another tab), so ask every time
     // instead of trusting the cache. A picker with root as its only row is skipped.
-    // The fetch belongs to the screen, not the effect. A restarted LaunchedEffect cancels
-    // its coroutine, but Shell.exec runs to the end first, so the restart would find the
-    // fetch still busy and skip, and the cancelled one never opened anything.
+    // The fetch belongs to the screen, not the effect, so an effect restart neither cancels
+    // it nor starts a second one.
     fun pickUserOrOpenRoot() {
         if (pickJob?.isActive == true) return
         pickJob = scope.launch {
@@ -411,9 +411,7 @@ fun ContainerTerminalScreen(
                 .background(if (terminalDarkTheme) Color.Black else MaterialTheme.colorScheme.surface)
         ) {
             if (binder == null || tabs.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LoadingIndicator(size = LoadingSize.Medium)
-                }
+                FullScreenLoading(size = LoadingSize.Medium)
             } else {
                 tabs.forEach { tab ->
                     key(tab.id) {
@@ -559,9 +557,10 @@ private fun TerminalTabView(
                         buttonTextColor = terminalForeground
                         try {
                             val aliases = VirtualKeysConstants.CONTROL_CHARS_ALIASES
-                            reload(VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT, "", aliases))
+                            val display = VirtualKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY
+                            reload(VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT, display, aliases))
                             setAlternateKeysInfo(
-                                VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT_SECONDARY, "", aliases)
+                                VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT_SECONDARY, display, aliases)
                             )
                         } catch (e: Exception) {
                             e.printStackTrace()
@@ -653,41 +652,7 @@ private fun UserPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 users.forEach { user ->
-                    val isSelected = user == selected
-                    Surface(
-                        onClick = { selected = user },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f) 
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp, 
-                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                        ),
-                        tonalElevation = 0.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = user,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurface
-                            )
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = { selected = user },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = MaterialTheme.colorScheme.primary,
-                                    unselectedColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                                )
-                            )
-                        }
-                    }
+                    DsRadioRow(label = user, selected = user == selected, onClick = { selected = user })
                 }
             }
     }

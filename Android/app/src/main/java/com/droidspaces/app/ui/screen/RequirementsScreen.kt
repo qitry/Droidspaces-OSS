@@ -3,7 +3,6 @@ package com.droidspaces.app.ui.screen
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,8 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
@@ -27,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +47,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.droidspaces.app.ui.util.showSuccess
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
+import com.droidspaces.app.ui.component.CardButton
+import com.droidspaces.app.util.AnimationUtils
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -142,8 +142,8 @@ CONFIG_FAIR_GROUP_SCHED=y
 CONFIG_CGROUP_FREEZER=y
 CONFIG_CGROUP_NET_PRIO=y
 
-# Resource limits: --memory, --cpus, --pids-limit, in that order, then the
-# accounting that reports CPU usage on kernels before 4.15.
+# Resource limits: --memory, --cpus, --pids-limit, --cpuset-cpus, in that
+# order, then the accounting that reports CPU usage on kernels before 4.15.
 # Optional: a limit whose option is missing is skipped with a warning
 CONFIG_MEMCG=y
 # Keeps a memory-limited container out of swap. Before 6.1 only; before 5.8
@@ -151,6 +151,9 @@ CONFIG_MEMCG=y
 CONFIG_MEMCG_SWAP=y
 CONFIG_CFS_BANDWIDTH=y
 CONFIG_CGROUP_PIDS=y
+# 6.12 and later also need CONFIG_CPUSETS_V1=y where cpuset is mounted as v1,
+# which on Android it always is
+CONFIG_CPUSETS=y
 CONFIG_CGROUP_CPUACCT=y
 
 # Device filesystem support
@@ -250,7 +253,8 @@ CONFIG_IP6_NF_NAT=y
 CONFIG_IP6_NF_TARGET_MASQUERADE=y
 
 # UFW support
-CONFIG_NETFILTER_XT_TARGET_REJECT=y
+CONFIG_IP_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_TARGET_REJECT=y
 CONFIG_NETFILTER_XT_TARGET_LOG=y
 CONFIG_NETFILTER_XT_MATCH_RECENT=y
 
@@ -265,7 +269,8 @@ CONFIG_NETFILTER_XT_SET=y
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_TMPFS_XATTR=y
 
-# Resource limits: --cpus and --pids-limit. CONFIG_MEMCG is already on in GKI.
+# Resource limits: --cpus and --pids-limit. CONFIG_MEMCG, and CONFIG_CPUSETS for
+# --cpuset-cpus, are already on in GKI.
 # These two BREAK the kABI and no patch covers them: they resize scheduler and
 # cgroup structures, which changes the CRC of thousands of exported symbols.
 # Stock vendor modules then refuse to load and the device bootloops.
@@ -291,8 +296,6 @@ CONFIG_TMPFS_XATTR=y
                         // Create logger
                         val logger = ViewModelLogger { level, message ->
                             checkLogs.add(level to message)
-                        }.apply {
-                            verbose = true
                         }
 
                         try {
@@ -364,10 +367,7 @@ private fun ExpandableKernelRequirementsSection(
 
     val rotationAngle by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(
-            durationMillis = 200,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = AnimationUtils.mediumSpec(),
         label = "chevron_rotation"
     )
 
@@ -381,10 +381,7 @@ private fun ExpandableKernelRequirementsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
-                    animationSpec = tween(
-                        durationMillis = 200,
-                        easing = FastOutSlowInEasing
-                    )
+                    animationSpec = AnimationUtils.mediumSpec()
                 )
         ) {
             // Clickable header
@@ -452,17 +449,13 @@ private fun CodeBox(
                     .fillMaxWidth()
                     .horizontalScroll(horizontalScrollState)
             ) {
-                androidx.compose.material3.ProvideTextStyle(
-                    MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono)
-                ) {
-                    Text(
-                        text = code,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        softWrap = false, // No word wrap - allows horizontal scrolling
-                        modifier = Modifier.wrapContentWidth() // Allow text to be as wide as needed
-                    )
-                }
+                Text(
+                    text = code,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    softWrap = false, // No word wrap - allows horizontal scrolling
+                    modifier = Modifier.wrapContentWidth() // Allow text to be as wide as needed
+                )
             }
 
             // Copy button - matching "Copy login" button style
@@ -496,35 +489,10 @@ private fun CodeBox(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        val clip = ClipData.newPlainText(
-                            context.getString(R.string.kernel_requirements),
-                            code
-                        )
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, R.string.kernel_requirements_copied, Toast.LENGTH_SHORT).show()
-                        // Show snackbar feedback
-                        scope.showSuccess(snackbarHostState, context.getString(R.string.kernel_requirements_copied))
-                    },
-                    modifier = Modifier.widthIn(min = 140.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = context.getString(R.string.copy),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = context.getString(R.string.copy),
-                        fontWeight = FontWeight.SemiBold
-                    )
+                CardButton(context.getString(R.string.copy), Icons.Default.ContentCopy) {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.kernel_requirements), code))
+                    scope.showSuccess(snackbarHostState, context.getString(R.string.kernel_requirements_copied))
                 }
             }
         }

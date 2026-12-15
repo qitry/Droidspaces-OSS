@@ -11,7 +11,11 @@ Droidspaces is a container runtime. Two halves:
 - `src/` is the C backend, statically linked against musl, one binary for Android and Linux.
 - `Android/` is the Compose app that drives that binary over a root shell.
 
-The compiled backend ships inside the APK at `Android/app/src/main/assets/binaries`.
+The compiled backend ships inside the APK. Gradle runs `make` for the four phone arches and
+packages `output/droidspaces-<arch>` and `output/busybox-<arch>` as generated assets, so the
+APK always carries the backend from the tree it was built from. BusyBox builds from the
+`external/busybox` submodule: clone with `--recurse-submodules`, or run
+`git submodule update --init`.
 
 ## Build
 
@@ -21,22 +25,16 @@ C backend:
 make native            # build for the host arch, this is the real build command
 make aarch64           # cross builds: aarch64, x86_64, armhf, x86, riscv64
 make debug-hardened    # ASan, UBSan, LSan
-make all-build         # every arch, then syncs into the APK assets
+make all-build         # every arch
+make bump NEW=x.y.z    # set DS_VERSION in droidspaces.h
 make format            # clang-format over src/
 ```
 
 Bare `make` only prints help. It does not build anything.
 
-`make native` needs the musl cross toolchain. If the build says it is missing, run
-`scripts/install-musl.sh <arch>`; the Makefile finds it in `~/toolchains/<target>-cross`.
 `make debug-hardened` is a host glibc ASan/UBSan build, not a static musl binary, so do not push
-it to a device.
-
-The version string comes from `DS_VERSION` in `src/include/droidspace.h`. The Makefile, the
-`.deb` names, and the Android `versionName`/`versionCode` all derive from it.
-
-The compiled backend is copied into `Android/app/src/main/assets/binaries` by `make all-build`
-or `make all-tarball`; that directory is gitignored.
+it to a device. The version string comes from `DS_VERSION` in `src/include/droidspaces.h`; the
+Makefile, the `.deb` names, and the Android `versionName`/`versionCode` all derive from it.
 
 Android app, from `Android/`:
 
@@ -45,21 +43,16 @@ Android app, from `Android/`:
 ./build.sh release     # signed release
 ```
 
-Use the script, not gradle directly. `build.sh` runs `gradlew clean` first and leaves the APK
-under `app/build/outputs/apk/`. CI uses JDK 17 and compileSdk 36. `build.gradle.kts` generates
-the locale list and boot-module `module.prop` under `build/` from `res/values-*` and
-`src/main/boot-module/module.prop`; edit those inputs, not the generated copies.
-
-CI (`.github/workflows/ci.yml`) runs `make all-tarball`, `scripts/mkdeb.sh`, then a gradle
-release build. It does not run tests or check formatting, so `make format` is on you. There is
-no test suite; a Linux smoke test is `sudo ./output/droidspaces check`, and anything
-container-level needs a real device.
+Use the script, not gradle directly. Every build, backend or APK, runs on an amd64 Debian 13
+with `sudo scripts/debian-musl-cross.sh` done once: the APK build runs `make` too. CI runs `make all-tarball`, `scripts/mkdeb.sh`, then gradle, and does not check
+formatting, so `make format` is on you. A pushed `v*` tag that matches `DS_VERSION` publishes
+a release.
 
 Adding a new `.c` file means adding it to `SRCS` in the Makefile. There is no wildcard.
 
-The Makefile does not track header dependencies. Run `make clean` before building after a
-header edit or a branch switch, or stale objects give you a binary that fails in ways the
-diff cannot explain.
+The build is incremental: a header edit rebuilds only the objects that include it, and an
+unchanged arch is a no-op. Objects live under `output/.obj/<arch>`. A compiler or `CFLAGS`
+change is not tracked, so `make clean` after those.
 
 ## Testing and debugging on a device
 
@@ -69,8 +62,8 @@ Run `adb devices` first, every time. If no line ends in `device`, stop and say s
 
 On the phone most commands are forwarded to the running `droidspaces daemon`, and the daemon
 serves them with its own installed binary (`/data/local/Droidspaces/bin/droidspaces`). A freshly
-pushed build called by absolute path therefore still runs the installed code. `check`, `docs`,
-`help`, `version`, and `mode` are never proxied; they run in the binary you invoked.
+pushed build called by absolute path therefore still runs the installed code. `check`, `help`,
+`version`, and `mode` are never proxied; they run in the binary you invoked.
 
 `DS_NO_PROXY=1` skips the forwarding for everything else, so the binary you invoked does the
 work itself. The daemon keeps running and nothing gets reinstalled.
@@ -130,7 +123,7 @@ define it in the same command that uses it.
 - Prefixes, matching the existing history:
   - `app:` for the Android app, with `app: fix:` and `app: refactor:` for those cases
   - `fix:`, `refactor:`, `feat:`, `docs:` or a subsystem name (`net:`, `mount:`, `seccomp:`,
-    `daemon:`, `socketd:`) for the backend
+    `daemon:`) for the backend
   - `fix(security):` for anything security related, either half
 
 ## Style
@@ -154,10 +147,6 @@ count++;
 install_policy_rules(cfg);
 ```
 
-C and Kotlin conventions are in [CONTRIBUTING.md](./CONTRIBUTING.md). Two that bite first:
-`src/` uses `/* */` comments only, and a function stays `static` until it is declared in
-`src/include/droidspace.h`.
-
 **Ten lines that work beat a hundred that do the same thing.** Delete before you add. A
 smaller diff in the right place is the goal, not a smaller diff anywhere.
 
@@ -171,6 +160,37 @@ If a rule genuinely does not fit your case, deviate, but leave a comment at the 
 the deviation buys and say it in the PR. An undocumented deviation is drift and the next
 contributor will "fix" it. DESIGN.md's "Decided exceptions" section lists the deviations that
 are decisions, do not "fix" those.
+
+DESIGN.md is in the [design.md](https://github.com/google-labs-code/design.md) format: tokens in
+the front matter, prose below. After editing it, `npx @google/design.md lint DESIGN.md` must show
+0 errors. Its warnings `orphaned-tokens` (code reads `MaterialTheme`, not the tokens) and
+`contrast-ratio` on `dialog-dismiss` and `dialog-confirm-disabled` (the linter does not composite
+their translucent fills over the dialog) are expected.
+
+## Docs
+
+`README.md` is the front door: a two-paragraph intro, the feature bullets, requirements per
+platform, three steps to start, screenshots, one warning, the docs table. Everything else lives in `Documentation/`, one job per
+page:
+
+- `Installation-*.md` get it installed, `Uninstallation.md` takes it out.
+- `Usage-Android-App.md` covers every screen, in the app's order, with each control's label in
+  bold. `Features.md` covers every container setting, and `Linux-CLI.md` every command, flag,
+  config key, JSON key and exit code.
+- `Cool-things-you-can-do.md` holds step-by-step recipes, and `Troubleshooting.md` goes from
+  symptom to cause to fix.
+- A fact lives on one page. The others link to it.
+
+Every claim needs a source. Quote labels from `strings.xml`. Take behaviour from the screen code or
+the C source, flags from the option parser, and anything about another project from that
+project's tree at a commit hash. A sentence you cannot source does not go in.
+
+droidspaces.org builds from these files. It uses the file name as the URL and the comment block at
+the top as the sidebar entry (`section` is Basics, Guides, Recipes or Reference). So never rename a
+page, never move one into a subfolder, and never drop that block. Every page ends with the
+`Previous: | Next:` footer. Before committing, check that every relative link and anchor resolves
+and that no em dash slipped in. `Documentation/zh-CN/` is a translation: change it only when
+translating.
 
 ## Before you write it at all
 
@@ -209,17 +229,35 @@ These are choke points. Bypassing one is a bug, not a shortcut.
 
 - `ContainerCommandBuilder.quote()` in `Android/app/src/main/java/com/droidspaces/app/util/ContainerCommandBuilder.kt`
   wraps every dynamic value that reaches a root shell.
-- `ServiceManagerBase.isSafeServiceName()` allow-lists service names that came from inside a
+- `Root` in `Android/app/src/main/java/com/droidspaces/app/util/RootExec.kt` runs every root
+  command that can block or that changes something, each in its own `su` process with a
+  timeout. `Shell.cmd` is libsu's one shared shell, where a command that never returns hangs
+  every root call behind it: only quick reads of host state go there.
+- `ContainerInitManager.isSafeServiceName()` allow-lists service names that came from inside a
   container. It fails closed. So does `ValidationUtils`.
-- `ds_peer_authorized()` in `src/utils.c` is the only authorization gate in the tree, and
+- `ds_peer_authorized()` in `src/security/peer_auth.c` is the only authorization gate in the tree, and
   `ds_peer_in_pidns()` backs it. Both must fail closed. A "cannot determine, so allow"
   branch there was a root container escape once already.
-- `src/include/droidspace.h` is the catch-all header. Apart from the private headers under
-  `src/` (`anland/`, `virtualize.h`, `socketd_*`), every `.c` includes only it. Grep it before
-  writing a helper.
+- The host never acts on files a container can write (anything in its root, through
+  `/proc/<pid>/root`): root inside is real root. What a running container booted with, and
+  its init pid, come from its monitor's command socket (`ds_cmd_get_config`,
+  `ds_cmd_get_pid` in `src/container/command.c`), and whether a pid is a container init
+  comes from the host's process tree (`is_valid_container_pid`). The only reads left are for
+  display (`os-release`) or for choices that touch nothing but that container (which signal
+  stops its init).
+- `src/include/droidspaces.h` is the umbrella header. Every `.c` file includes it first, and it
+  pulls in one public header per folder, `src/include/<folder>/<folder>.h`, where each
+  source file's prototypes sit under a `/* file.c */` label. A folder's private helpers are
+  declared in its `internal.h`, which sits next to its sources (`src/net/internal.h`) and only
+  that folder's files include, plus files in its subfolders that have no `internal.h` of their
+  own (`net/route/` includes `"../internal.h"`). Vendored code keeps its upstream header names
+  (`android/anland/`). `src/include/` holds only public headers.
+  A new constant or type goes in the header of the folder that owns it (`net/net.h`,
+  `config/config.h` for `struct ds_config`), even when other folders use it; the umbrella is
+  for project-wide ones. Grep `src/` before writing a helper.
 - Logging is `ds_log`, `ds_warn`, `ds_error`, `ds_die`. Never a bare `fprintf` or `exit`.
-- `run_command`, `run_command_quiet`, `run_command_log` are the only sanctioned way to run
-  an external binary. There is no `system()` in this tree and there must not be one.
+- `run_command_quiet` and `run_command_log` are the only sanctioned way to run an external
+  binary. There is no `system()` in this tree and there must not be one.
 - Workspace paths come from `get_workspace_dir`, `get_pids_dir`, `get_net_dir`,
   `get_logs_dir`. They switch between the Android and Linux roots. Never hardcode either.
 - On the app side, paths and preference keys come from `Constants` in `util/Constants.kt`.

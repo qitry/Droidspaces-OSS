@@ -4,7 +4,6 @@ import com.droidspaces.app.R
 import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.mutableIntStateOf
-import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -44,7 +43,9 @@ object ContainerOSInfoManager {
         val ramPercent: Double? = null,
         /** The memory limit in force. Null when unlimited, and then [ramPercent] is of the host's RAM. */
         val ramLimitKb: Long? = null,
-        val anlandSocket: String? = null
+        val anlandSocket: String? = null,
+        /** Booted with Termux:X11, from the boot snapshot like [anlandSocket]. */
+        val x11: Boolean = false
     ) {
         /** "13.50 MB / 1.50 GB (1%)" under a limit, "13.50 MB (0.2%)" of the host without one.
          * Each side picks its own unit, the way fastfetch prints memory. */
@@ -65,9 +66,9 @@ object ContainerOSInfoManager {
     suspend fun prefetchDistroIcon(containerName: String, appContext: Context) = withContext(Dispatchers.IO) {
         context = appContext.applicationContext
         try {
-            val result = Shell.cmd(
+            val result = Root.read(
                 "${Constants.DROIDSPACES_BINARY_PATH} --name=${ContainerCommandBuilder.quote(containerName)} run 'cat /etc/os-release 2>/dev/null || echo'"
-            ).exec()
+            )
             if (!result.isSuccess || result.out.isEmpty()) return@withContext
             val osInfo = parseOSRelease(result.out)
             val existing = cache[containerName]
@@ -94,13 +95,14 @@ object ContainerOSInfoManager {
 
     /**
      * One `show --json` round trip: live status of every running container, keyed by
-     * name. A container missing from the result is not running.
+     * name. A container missing from the result is not running. Null when `show` failed
+     * or gave no answer, which says nothing about any container: callers keep what they have.
      */
-    suspend fun fetchAll(appContext: Context): Map<String, OSInfo> = withContext(Dispatchers.IO) {
+    suspend fun fetchAll(appContext: Context): Map<String, OSInfo>? = withContext(Dispatchers.IO) {
         context = appContext.applicationContext
         try {
-            val result = Shell.cmd(ContainerCommandBuilder.buildShowCommand()).exec()
-            if (!result.isSuccess) return@withContext emptyMap()
+            val result = Root.read(ContainerCommandBuilder.buildShowCommand())
+            if (!result.isSuccess) return@withContext null
             val root = JSONObject(result.out.joinToString(""))
             val ramTotalKb = root.optLong("ram_total_kb")
             val running = root.getJSONArray("running")
@@ -116,7 +118,7 @@ object ContainerOSInfoManager {
             out
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching container status", e)
-            emptyMap()
+            null
         }
     }
 
@@ -138,6 +140,7 @@ object ContainerOSInfoManager {
             hostname = obj.optString("hostname").ifEmpty { null },
             ipAddress = obj.optString("ip").ifEmpty { null },
             anlandSocket = obj.optString("anland_sock").ifEmpty { null },
+            x11 = obj.optInt("x11") == 1,
             uptime = obj.optString("uptime").ifEmpty { null },
             cpuUsage = (if (cpuLimitPermill > 0) cpuPermill * 100.0 / cpuLimitPermill else cpuPermill / 10.0).coerceIn(0.0, 100.0),
             ramUsedKb = if (ramTotalKb > 0) ramUsedKb else null,
@@ -169,73 +172,18 @@ object ContainerOSInfoManager {
         return null
     }
 
-    /**
-     * Clear cache for a specific container or all containers.
-     * Clears both in-memory and persistent cache.
-     */
-    fun clearCache(containerName: String? = null, appContext: Context? = null) {
-        val ctx = appContext ?: context
-        if (containerName != null) {
-            cache.remove(containerName)
-            if (ctx != null) {
-                PreferencesManager.getInstance(ctx).clearContainerOSInfo(containerName)
-            }
-        } else {
-            cache.clear()
-            // Note: Clearing all persistent cache would require tracking all container names
-            // For now, just clear in-memory cache. Individual containers can be cleared by name.
-        }
+    /** Forgets one container, in memory and in the persistent cache. */
+    fun clearCache(containerName: String, appContext: Context? = null) {
+        cache.remove(containerName)
+        (appContext ?: context)?.let { PreferencesManager.getInstance(it).clearContainerOSInfo(containerName) }
     }
 
-    /**
-     * Parse /etc/os-release output.
-     */
+    /** KEY=value lines, quotes stripped; the five fields the card shows. */
     private fun parseOSRelease(output: List<String>): OSInfo {
-        var prettyName: String? = null
-        var name: String? = null
-        var version: String? = null
-        var versionId: String? = null
-        var id: String? = null
-
-        for (line in output) {
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("PRETTY_NAME=") -> {
-                    prettyName = extractValue(trimmed.substringAfter("="))
-                }
-                trimmed.startsWith("NAME=") -> {
-                    name = extractValue(trimmed.substringAfter("="))
-                }
-                trimmed.startsWith("VERSION=") -> {
-                    version = extractValue(trimmed.substringAfter("="))
-                }
-                trimmed.startsWith("VERSION_ID=") -> {
-                    versionId = extractValue(trimmed.substringAfter("="))
-                }
-                trimmed.startsWith("ID=") -> {
-                    id = extractValue(trimmed.substringAfter("="))
-                }
-            }
+        val kv = output.filter { "=" in it }.associate {
+            it.substringBefore("=").trim() to
+                it.substringAfter("=").trim().removeSurrounding("\"").removeSurrounding("'").ifEmpty { null }
         }
-
-        return OSInfo(prettyName, name, version, versionId, id, null, null, null)
-    }
-
-    /**
-     * Extract and clean value from os-release line (removes quotes, whitespace).
-     */
-    private fun extractValue(value: String): String? {
-        if (value.isEmpty()) return null
-
-        var cleaned = value.trim()
-        // Remove surrounding quotes
-        if (cleaned.startsWith("\"") && cleaned.endsWith("\"")) {
-            cleaned = cleaned.substring(1, cleaned.length - 1)
-        }
-        if (cleaned.startsWith("'") && cleaned.endsWith("'")) {
-            cleaned = cleaned.substring(1, cleaned.length - 1)
-        }
-
-        return cleaned.takeIf { it.isNotEmpty() }
+        return OSInfo(kv["PRETTY_NAME"], kv["NAME"], kv["VERSION"], kv["VERSION_ID"], kv["ID"], null, null, null)
     }
 }

@@ -10,10 +10,12 @@
  */
 
 #define _GNU_SOURCE
-#include "droidspace.h"
+#include "droidspaces.h"
 #include <fcntl.h>
 #include <grp.h>
 #include <sys/wait.h>
+
+#include "internal.h"
 
 /* helpers */
 
@@ -30,9 +32,9 @@ static int resolve_termux_uid(void) {
     ds_warn("Termux:X11: termux or termux-x11 package missing");
     return -1;
   }
-  if (access(TX11_LOADER, F_OK) != 0) {
-    ds_warn(
-        "Termux:X11: loader.apk not found. Is termux-x11 package installed?");
+  if (access(TX11_LOADER, X_OK) != 0) {
+    ds_warn("Termux:X11: " TX11_LOADER
+            " not found. Is the termux-x11-nightly package installed?");
     return -1;
   }
   return uid;
@@ -48,7 +50,7 @@ struct xserver_args {
 };
 
 /*
- * Set up the forked child and exec app_process as the Termux-X11 server.
+ * Set up the forked child and exec Termux's own termux-x11 launcher.
  * ready_fd: write-end of a pipe; closed by execv (O_CLOEXEC) on success,
  * written + closed on failure so the parent knows exec failed.
  * This function never returns on success.
@@ -75,22 +77,13 @@ static void xserver_child_wrapper(int ready_fd, void *user_data) {
     _exit(1);
   }
 
-  /* Prepare environment */
-  const char *ldp = getenv("LD_LIBRARY_PATH");
-  const char *ldpr = getenv("LD_PRELOAD");
-  const char *cp = getenv("CLASSPATH");
-  setenv("XSTARTUP_LD_LIBRARY_PATH", ldp ? ldp : "", 1);
-  setenv("XSTARTUP_LD_PRELOAD", ldpr ? ldpr : "", 1);
-  setenv("XSTARTUP_CLASSPATH", cp ? cp : "", 1);
-  unsetenv("LD_LIBRARY_PATH");
-  unsetenv("LD_PRELOAD");
-  setenv("CLASSPATH", TX11_LOADER, 1);
   setenv("TMPDIR", TX11_PREFIX "/tmp", 1);
   setenv("XKB_CONFIG_ROOT", TX11_PREFIX "/share/X11/xkb", 1);
   setenv("HOME", TX11_HOME, 1);
 
   /* Socket dir -- created as root before we drop privs */
   mkdir_p(TX11_SOCK_DIR, 01777);
+  chmod(TX11_SOCK_DIR, 01777); /* the umask strips it, Xtrans wants 1777 */
   if (chown(TX11_SOCK_DIR, (uid_t)args->uid, (gid_t)args->uid) < 0) {
     /* ignore */
   }
@@ -109,23 +102,12 @@ static void xserver_child_wrapper(int ready_fd, void *user_data) {
   fprintf(stdout, "[X11] uid=%d display=%s\n", (int)getuid(), args->display);
   fflush(stdout);
 
-  char nice[256];
-  snprintf(nice, sizeof(nice), "--nice-name=termux-x11 com.termux.x11 %s",
-           args->display);
-
-  /* Base argv (7 slots: app_process … display + NULL) */
-  char *base_argv[] = {
-      "/system/bin/app_process",
-      "-Xnoimage-dex2oat",
-      "/",
-      nice,
-      "com.termux.x11.Loader",
-      (char *)(uintptr_t)args->display,
-      NULL,
-  };
-  int base_argc = 6; /* not counting NULL */
-
-  /* Build final argv */
+  /* Upstream owns how the server starts: the launcher was a bash script
+   * around a Java loader until termux-x11 db80d7e made it a native one, and
+   * the loader.apk we used to hand app_process went away with it. Both
+   * versions sit at this path and end in exec app_process on this pid, so the
+   * pidfile and the socket wait keep working whichever one is installed. */
+  int base_argc = 2;
   int total = base_argc + args->extra_argc;
   char **argv = malloc((size_t)(total + 1) * sizeof(char *));
   if (!argv) {
@@ -133,8 +115,8 @@ static void xserver_child_wrapper(int ready_fd, void *user_data) {
     }
     _exit(1);
   }
-  for (int i = 0; i < base_argc; i++)
-    argv[i] = base_argv[i];
+  argv[0] = TX11_LOADER;
+  argv[1] = (char *)(uintptr_t)args->display;
   for (int i = 0; i < args->extra_argc; i++)
     argv[base_argc + i] = args->extra[i];
   argv[total] = NULL;
@@ -192,7 +174,9 @@ int ds_x11_daemon_start(struct ds_config *cfg) {
   }
 
   /* Reuse existing global server if still alive */
-  pid_t existing = ds_daemon_read_pid("x11.xpid");
+  pid_t existing =
+      ds_global_daemon_reuse(check_x11_needs, "x11.xpid", cfg->tx11_extra_flags,
+                             TX11_SOCK_DIR "/" TX11_DISPLAY_SOCK, "[X11]");
   if (existing > 0) {
     ds_log("Termux:X11: xserver already running (PID %d)", (int)existing);
     cfg->x11_pid = existing;
@@ -207,7 +191,7 @@ int ds_x11_daemon_start(struct ds_config *cfg) {
   pid_t child = spawn_xserver(uid, TX11_DISPLAY_STR, cfg->tx11_extra_flags);
   if (child > 0) {
     cfg->x11_pid = child;
-    ds_daemon_write_pid("x11.xpid", child);
+    ds_daemon_write_pid("x11.xpid", child, cfg->tx11_extra_flags);
     return 0;
   }
   return -1;
@@ -236,6 +220,7 @@ int ds_setup_x11_socket(struct ds_config *cfg) {
       return 0;
     }
     mkdir_p(DS_X11_CONTAINER_DIR, 01777);
+    chmod(DS_X11_CONTAINER_DIR, 01777); /* the umask strips it, users need :1 */
     snprintf(dst, sizeof(dst), "%s/X0", DS_X11_CONTAINER_DIR);
     if (ds_bind_mount_socket(src, dst, 0, "X11") < 0)
       return -1;
