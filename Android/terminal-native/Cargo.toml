@@ -1,0 +1,31 @@
+[package]
+name = "droidspaces-terminal-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "droidspaces_terminal"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libghostty-vt = { path = "vendor/libghostty-vt", features = ["log", "png"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "vulkan", "gles"] }
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
+fontdb = { version = "0.23", default-features = false, features = ["std", "fs", "memmap"] }
+swash = "0.2"
+etagere = "0.3"
+flume = "0.12"
+parking_lot = "0.12"
+bytemuck = { version = "1", features = ["derive"] }
+log = "0.4"
+libc = "0.2"
+raw-window-handle = "0.6"
+unicode-script = "0.5"
+jni = { version = "0.22", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

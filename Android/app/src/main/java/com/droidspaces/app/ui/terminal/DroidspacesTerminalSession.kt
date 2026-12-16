@@ -1,42 +1,10 @@
 package com.droidspaces.app.ui.terminal
 
+import com.droidspaces.app.ui.terminal.nativebridge.TerminalNative
 import com.droidspaces.app.util.Constants
-import com.termux.terminal.TerminalEmulator
-import com.termux.terminal.TerminalSession
-import com.termux.terminal.TerminalSessionClient
 
-/**
- * Creates a [TerminalSession] that opens a root shell inside a Droidspaces container.
- *
- * ── How TerminalSession passes args to execvp ────────────────────────────────
- *
- * termux.c JNI creates:  execvp(shellPath, argv)
- * where argv IS the Java args array - shellPath is NOT prepended as argv[0].
- *
- * Therefore args[0] MUST be the shell path (argv[0] convention), otherwise:
- *   args = ["-c", "cmd"]  →  execvp(sh, ["-c", "cmd"])
- *   shell sees argv[0]="-c" (its own name), treats "cmd" as a script FILE path
- *   → error: "c: cmd: No such file or directory"   ← exactly what we saw
- *
- * Correct:
- *   args = ["/system/bin/sh", "-c", "cmd"]  →  execvp(sh, ["sh", "-c", "cmd"])
- *   shell sees argv[0]="sh", argv[1]="-c", argv[2]="cmd"  ← works correctly
- *
- * ── Working command (confirmed on device) ───────────────────────────────────
- *
- *   sh -c "su -c 'droidspaces -n "Name" enter user'"
- *
- * Mapped to TerminalSession:
- *   shell = "/system/bin/sh"
- *   args  = ["/system/bin/sh", "-c", "su -c 'droidspaces -n \"Name\" enter user'"]
- */
 object DroidspacesTerminalSession {
 
-    // Container names allow letters, digits, spaces, '_', '.', '-' (mirrors
-    // ValidationUtils.validateContainerName), none are shell metacharacters, so
-    // a validated name is safe inside the "..." payload. A username discovered
-    // from the container's /etc/passwd is NOT validated elsewhere, so it is
-    // checked here too.
     private val SAFE_NAME = Regex("^[a-zA-Z0-9_\\s.-]+$")
     private val SAFE_USER = Regex("^[A-Za-z0-9_.@:+-]+$")
 
@@ -44,26 +12,38 @@ object DroidspacesTerminalSession {
         sessionClient: TerminalSessionClient,
         containerName: String?,
         containerUser: String? = null,
+        cols: Int = 80,
+        rows: Int = 24,
+        cellW: Int = 8,
+        cellH: Int = 16,
+        dark: Boolean = true,
+        fg: Int = 0xFFFFFFFF.toInt(),
+        bg: Int = 0xFF000000.toInt(),
+        cursor: Int = 0xFFFFFFFF.toInt(),
     ): TerminalSession {
+        TerminalNative.nativeInit()
         val safeName = containerName?.takeIf { SAFE_NAME.matches(it) }
-        // No container, or a name carrying shell metacharacters: a bare root shell
-        // rather than an injectable payload. A username with metacharacters falls
-        // back to root the same way. safeName cannot hold " ' $ or `, the escape is
-        // belt-and-suspenders.
         val shArg = if (safeName == null) "su" else {
             val user = containerUser?.takeIf { SAFE_USER.matches(it) } ?: "root"
             "su -c 'droidspaces -n \"${safeName.replace("\"", "\\\"")}\" enter $user'"
         }
-        return TerminalSession(
-            /* shell      = */ "/system/bin/sh",
-            /* workingDir = */ "/sdcard",
-            // args[0] MUST be the shell path - the JNI uses args directly as argv,
-            // it does NOT prepend shellPath as argv[0].
-            /* args       = */ arrayOf("/system/bin/sh", "-c", shArg),
-            /* env        = */ buildEnv().toTypedArray(),
-            /* rows       = */ TerminalEmulator.DEFAULT_TERMINAL_TRANSCRIPT_ROWS,
-            /* client     = */ sessionClient,
+        val id = TerminalNative.nativeCreateSession(
+            "/system/bin/sh",
+            "/sdcard",
+            arrayOf("/system/bin/sh", "-c", shArg),
+            buildEnv().toTypedArray(),
+            cols,
+            rows,
+            cellW,
+            cellH,
+            dark,
+            fg,
+            bg,
+            cursor,
         )
+        val session = TerminalSession(id, sessionClient)
+        session.startEventLoop()
+        return session
     }
 
     private fun buildEnv(): List<String> {

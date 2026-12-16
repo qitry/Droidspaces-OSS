@@ -19,8 +19,8 @@ import com.droidspaces.app.R
 import com.droidspaces.app.ui.terminal.DroidspacesTerminalSession
 import com.droidspaces.app.util.PreferencesManager
 import com.droidspaces.app.ui.terminal.NoOpTerminalSessionClient
-import com.termux.terminal.TerminalSession
-import com.termux.terminal.TerminalSessionClient
+import com.droidspaces.app.ui.terminal.TerminalSession
+import com.droidspaces.app.ui.terminal.TerminalSessionClient
 
 data class SessionInfo(val containerName: String, val user: String, val fontSizePx: Int)
 
@@ -37,12 +37,28 @@ class TerminalSessionService : Service() {
             client: TerminalSessionClient,
             containerUser: String? = null,
             sessionId: String = containerName,
+            cols: Int = 80,
+            rows: Int = 24,
+            cellW: Int = 8,
+            cellH: Int = 16,
+            dark: Boolean = true,
+            fg: Int = 0xFFFFFFFF.toInt(),
+            bg: Int = 0xFF000000.toInt(),
+            cursor: Int = 0xFFFFFFFF.toInt(),
         ): TerminalSession {
             val user = containerUser ?: "root"
             return DroidspacesTerminalSession.create(
                 sessionClient = client,
                 containerName = containerName,
                 containerUser = user,
+                cols = cols,
+                rows = rows,
+                cellW = cellW,
+                cellH = cellH,
+                dark = dark,
+                fg = fg,
+                bg = bg,
+                cursor = cursor,
             ).also {
                 sessions[sessionId] = it
                 globalSessionList[sessionId] = SessionInfo(
@@ -169,7 +185,7 @@ class TerminalSessionService : Service() {
         targets.forEach { runCatching { it.write("\u0004") } }
         updateNotification()
         Handler(Looper.getMainLooper()).postDelayed({
-            targets.forEach { runCatching { if (it.emulator != null) it.finishIfRunning() } }
+            targets.forEach { runCatching { it.finishIfRunning() } }
             ids.forEach { sessions.remove(it) }
             updateNotification()
         }, 300)
@@ -177,6 +193,7 @@ class TerminalSessionService : Service() {
 
     override fun onDestroy() {
         sessions.forEach { (_, s) -> s.finishIfRunning() }
+        sessions.forEach { (_, s) -> s.destroy() }
         wakeLock?.release()
         wakeLock = null
         globalSessionList.clear()

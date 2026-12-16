@@ -11,11 +11,6 @@ import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import com.droidspaces.app.ui.terminal.virtualkeys.SpecialButton
 import com.droidspaces.app.util.PreferencesManager
-import com.termux.terminal.TerminalEmulator
-import com.termux.terminal.TerminalSession
-import com.termux.terminal.TerminalSessionClient
-import com.termux.view.TerminalView
-import com.termux.view.TerminalViewClient
 
 class TerminalBackEnd(
     val terminal: TerminalView,
@@ -31,8 +26,6 @@ class TerminalBackEnd(
     override fun onTitleChanged(changedSession: TerminalSession) {}
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
-        // Don't auto-close - let the terminal show the exit message so the user
-        // can see what went wrong. Closed by Enter key (onKeyDown) or Back button.
         terminal.onScreenUpdated()
     }
 
@@ -43,29 +36,17 @@ class TerminalBackEnd(
 
     override fun onPasteTextFromClipboard(session: TerminalSession) {
         val cb = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val text = cb.primaryClip?.getItemAt(0)?.text?.toString() ?: return
-        if (text.isNotBlank() && terminal.mEmulator != null) terminal.mEmulator.paste(text)
+        val clip = cb.primaryClip?.takeIf { it.itemCount > 0 } ?: return
+        val text = clip.getItemAt(0).coerceToText(activity)?.toString() ?: return
+        if (text.isNotBlank()) session.paste(text)
     }
 
     override fun onBell(session: TerminalSession) {}
     override fun onColorsChanged(session: TerminalSession) {}
     override fun onTerminalCursorStateChange(state: Boolean) {}
-    override fun getTerminalCursorStyle(): Int = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE
-
-    override fun logError(tag: String?, message: String?) { Log.e(tag.orEmpty(), message.orEmpty()) }
-    override fun logWarn(tag: String?, message: String?) { Log.w(tag.orEmpty(), message.orEmpty()) }
-    override fun logInfo(tag: String?, message: String?) { Log.i(tag.orEmpty(), message.orEmpty()) }
-    override fun logDebug(tag: String?, message: String?) { Log.d(tag.orEmpty(), message.orEmpty()) }
-    override fun logVerbose(tag: String?, message: String?) { Log.v(tag.orEmpty(), message.orEmpty()) }
-    override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) {
-        Log.e(tag.orEmpty(), message.orEmpty()); e?.printStackTrace()
-    }
-    override fun logStackTrace(tag: String?, e: Exception?) { e?.printStackTrace() }
+    override fun getTerminalCursorStyle(): Int = 0
 
     override fun onScale(scale: Float): Float {
-        // `scale` is the accumulated pinch factor in TerminalView (per-frame deltas
-        // multiplied together). Returning 1.0f resets that accumulator so the next
-        // step needs a fresh pinch - prevents runaway zooming.
         when {
             scale > 1.08f -> {
                 currentFontSizePx = (currentFontSizePx + 1f).coerceAtMost(72f)
@@ -84,16 +65,10 @@ class TerminalBackEnd(
     }
 
     override fun onSingleTapUp(e: MotionEvent) {
-        // Read live: the setting is changed on another screen while this object
-        // is alive, so a constructor copy would go stale.
         if (!PreferencesManager.getInstance(activity).terminalTapKeyboard) return
-        // A TUI with mouse tracking owns the tap. Raising the keyboard here would
-        // also deliver the click underneath it, which is how a tap on a menu item
-        // becomes an accidental selection. The top bar keyboard button stays
-        // available for these sessions, same as Termux.
         if (e.isFromSource(InputDevice.SOURCE_MOUSE)) return
-        val emulator = terminal.mEmulator ?: return
-        if (emulator.isMouseTrackingActive()) return
+        val session = terminalSession() ?: return
+        if (session.isMouseTracking) return
         val keyboard = terminal.resources.configuration.keyboard
         if (keyboard == Configuration.KEYBOARD_NOKEYS ||
             keyboard == Configuration.KEYBOARD_12KEY) {
@@ -101,8 +76,9 @@ class TerminalBackEnd(
         }
     }
 
+    private fun terminalSession(): TerminalSession? = terminal.currentSession()
+
     fun activate12KeyInputMethodIfNeeded() {
-        // A 12-key hardware keypad still depends on the IME for text composition.
         if (terminal.resources.configuration.keyboard == Configuration.KEYBOARD_12KEY) {
             showSoftInput()
         }
@@ -138,10 +114,6 @@ class TerminalBackEnd(
         TerminalScreenState.virtualKeysView.get()?.readSpecialButton(SpecialButton.FN, true) == true
 
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession): Boolean = false
-
-    override fun onEmulatorSet() {
-        if (terminal.mEmulator != null) terminal.setTerminalCursorBlinkerState(true, true)
-    }
 
     internal fun showSoftInput() {
         terminal.requestFocus()

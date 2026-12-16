@@ -48,7 +48,6 @@ import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysConstants
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysInfo
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysListener
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysView
-import android.graphics.Typeface
 import com.droidspaces.app.util.AnimationUtils
 import com.droidspaces.app.util.ContainerOSInfoManager
 import com.droidspaces.app.util.ContainerUsersManager
@@ -57,8 +56,10 @@ import com.droidspaces.app.util.PreferencesManager
 import java.io.File
 import com.droidspaces.app.ui.util.FullScreenLoading
 import com.droidspaces.app.ui.util.LoadingSize
-import com.termux.terminal.TerminalSession
-import com.termux.view.TerminalView
+import com.droidspaces.app.ui.terminal.TerminalFonts
+import com.droidspaces.app.ui.terminal.TerminalSession
+import com.droidspaces.app.ui.terminal.TerminalView
+import com.droidspaces.app.ui.terminal.nativebridge.TerminalNative
 import java.lang.ref.WeakReference
 import java.util.UUID
 import kotlinx.coroutines.Job
@@ -68,7 +69,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.content.res.ResourcesCompat
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.DsRadioRow
 
@@ -444,16 +444,16 @@ private fun TerminalTabView(
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefsManager = remember { PreferencesManager.getInstance(context) }
     val fontSizePx = TerminalSessionService.globalSessionList[tab.id]?.fontSizePx ?: prefsManager.terminalFontSizePx
-    // Read once at entry, re-enter to apply, same contract as terminalDarkTheme below.
-    // A missing or corrupt custom font falls back to bundled JetBrains Mono, and a
-    // null bundled font falls back to the system default.
-    val terminalTypeface = remember {
+    val customFontPath = remember {
         prefsManager.terminalFontFile
             .takeIf { it.isNotEmpty() }
             ?.let { File(FontInfo.fontsDir(context), it) }
             ?.takeIf { it.isFile }
-            ?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
-            ?: ResourcesCompat.getFont(context, R.font.jetbrains_mono)
+            ?.absolutePath
+    }
+    remember {
+        TerminalFonts.ensureConfigured(context, customFontPath)
+        Unit
     }
 
     // Terminal-only dark mode: renders the terminal page dark even when the rest
@@ -462,17 +462,8 @@ private fun TerminalTabView(
     val extraKeysHeight =
         if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 56.dp
         else 64.dp
-    // Termux TerminalColors indices: 256 = default foreground, 257 = background,
-    // 258 = cursor. Dark mode uses the classic termux white-on-black scheme:
-    // pure white foreground on pure black background.
     val terminalForeground = if (terminalDarkTheme) Color.White.toArgb() else MaterialTheme.colorScheme.onSurface.toArgb()
-    // Only dark mode explicitly overrides the full-screen background (View paint)
-    // and the default background color (index 257). In light mode we keep the
-    // pre-PR behavior: the Activity background shows through and the Termux
-    // default background color is left untouched.
-    val terminalBackground = if (terminalDarkTheme) Color.Black.toArgb() else 0
-    // Stays a literal: the keys sit against the terminal's own black, so they have to
-    // read dark even when the app itself is in the light theme.
+    val terminalBackground = if (terminalDarkTheme) Color.Black.toArgb() else MaterialTheme.colorScheme.surface.toArgb()
     val virtualKeysBackground = if (terminalDarkTheme) Color(0xFF1A1A1E) else MaterialTheme.colorScheme.surfaceContainerHighest
 
     AnimatedVisibility(
@@ -490,13 +481,9 @@ private fun TerminalTabView(
                     factory = { ctx ->
                         TerminalView(ctx, null).apply {
                             TerminalScreenState.terminalView = WeakReference(this)
-                            setTextSize(fontSizePx)      // must run first, initializes mRenderer
-                            setTypeface(terminalTypeface) // JetBrains Mono; null = system default
+                            setTextSize(fontSizePx)
                             keepScreenOn = true
                             isFocusableInTouchMode = true
-                            // The renderer paints cell backgrounds down to the last full
-                            // row. Give the leftover strip the key row's colour so no
-                            // blank band appears between the terminal and the keys.
                             setBackgroundColor(virtualKeysBackground.toArgb())
 
                             if (activity != null) {
@@ -517,32 +504,52 @@ private fun TerminalTabView(
                                         client = client,
                                         containerUser = tab.user,
                                         sessionId = tab.id,
+                                        dark = terminalDarkTheme,
+                                        fg = terminalForeground,
+                                        bg = terminalBackground,
+                                        cursor = terminalForeground,
                                     )
                                 session.updateTerminalSessionClient(client)
+                                TerminalNative.nativeSetTheme(
+                                    session.id,
+                                    terminalDarkTheme,
+                                    terminalForeground,
+                                    terminalBackground,
+                                    terminalForeground,
+                                )
                                 attachSession(session)
                                 setTerminalViewClient(client)
-                            }
-
-                            post {
-                                requestFocus()
-                                (mClient as? TerminalBackEnd)?.activate12KeyInputMethodIfNeeded()
-                                mEmulator?.mColors?.mCurrentColors?.apply {
-                                    set(256, terminalForeground)
-                                    set(258, terminalForeground)
-                                    if (terminalDarkTheme) {
-                                        set(257, terminalBackground)
+                                TerminalScreenState.currentSession = session
+                                post {
+                                    requestFocus()
+                                    currentSession()?.let {
+                                        TerminalNative.nativeSetTheme(
+                                            it.id,
+                                            terminalDarkTheme,
+                                            terminalForeground,
+                                            terminalBackground,
+                                            terminalForeground,
+                                        )
                                     }
+                                    client.activate12KeyInputMethodIfNeeded()
                                 }
                             }
                         }
                     },
                     update = { tv ->
                         if (isVisible) {
-                            // Re-apply before setTextSize: termux renderer resets typeface on size changes
-                            tv.setTypeface(terminalTypeface)
                             tv.setTextSize(fontSizePx)
                             tv.onScreenUpdated()
                             TerminalScreenState.terminalView = WeakReference(tv)
+                            tv.currentSession()?.let { session ->
+                                TerminalNative.nativeSetTheme(
+                                    session.id,
+                                    terminalDarkTheme,
+                                    terminalForeground,
+                                    terminalBackground,
+                                    terminalForeground,
+                                )
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxSize()

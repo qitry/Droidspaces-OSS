@@ -46,6 +46,9 @@ android {
         versionCode = dsVersionCodeVal
         versionName = dsVersionName
         buildConfigField("String", "GIT_REV", "\"$gitRev\"")
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -180,11 +183,58 @@ val backendAssets = tasks.register<Sync>("backendAssets") {
     into(generatedDir.dir("assets/binaries"))
 }
 
+android.sourceSets["main"].jniLibs.srcDir(generatedDir.dir("jniLibs"))
+
+val rustAbis = listOf(
+    "aarch64-linux-android" to "arm64-v8a",
+)
+val buildRust = tasks.register<Exec>("buildRustTerminal") {
+    workingDir(repo.dir("Android/terminal-native"))
+    val ndkHome = System.getenv("ANDROID_NDK_HOME")
+        ?: System.getenv("ANDROID_NDK_ROOT")
+        ?: providers.gradleProperty("android.ndk.path").orNull
+        ?: ""
+    val hostTag = if (System.getProperty("os.arch") == "aarch64" || System.getProperty("os.arch") == "arm64") "linux-arm64" else "linux-x86_64"
+    val clangDir = if (ndkHome.isNotEmpty()) "$ndkHome/toolchains/llvm/prebuilt/$hostTag/bin" else ""
+    val ghosttyDir = System.getenv("GHOSTTY_SOURCE_DIR") ?: ""
+    val zigBin = System.getenv("ZIG") ?: "zig"
+    val script = buildString {
+        appendLine("set -e")
+        appendLine("export PATH=\"\$PATH:\$HOME/.cargo/bin:/root/.cargo/bin\"")
+        if (ghosttyDir.isNotEmpty()) appendLine("export GHOSTTY_SOURCE_DIR=\"$ghosttyDir\"")
+        appendLine("export ZIG=\"$zigBin\"")
+        if (ndkHome.isNotEmpty()) {
+            appendLine("export ANDROID_NDK_HOME=\"$ndkHome\"")
+            appendLine("export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=\"$clangDir/aarch64-linux-android24-clang\"")
+        }
+        rustAbis.forEach { (triple, _) ->
+            appendLine("cargo build --release --target-dir target --target $triple")
+        }
+    }
+    commandLine("sh", "-c", script)
+    inputs.dir(repo.dir("Android/terminal-native/src"))
+    inputs.dir(repo.dir("Android/terminal-native/vendor"))
+    inputs.file(repo.dir("Android/terminal-native/Cargo.toml"))
+    inputs.file(repo.dir("Android/terminal-native/Cargo.lock"))
+    outputs.files(rustAbis.map { repo.file("Android/terminal-native/target/${it.first}/release/libdroidspaces_terminal.so") })
+}
+
+val rustJniLibs = tasks.register<Sync>("rustJniLibs") {
+    dependsOn(buildRust)
+    rustAbis.forEach { (triple, abi) ->
+        from(repo.file("Android/terminal-native/target/$triple/release/libdroidspaces_terminal.so")) {
+            into(abi)
+        }
+    }
+    into(generatedDir.dir("jniLibs"))
+}
+
 // Run before every build variant
 tasks.configureEach {
     if (name.startsWith("pre") && name.endsWith("Build")) {
         dependsOn("generateBootModule")
         dependsOn(backendAssets)
+        dependsOn(rustJniLibs)
     }
 }
 
@@ -230,12 +280,6 @@ dependencies {
     // Coroutines - latest version for better performance
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
-
-    // Terminal emulator (ported from LXC-Manager / termux-app)
-    // 0.118.3 consumes unsupported CSI private-parameter sequences (ESC [ = / ESC [ <)
-    // instead of leaking them to the screen — fish 4.x probes with ESC[=5u.
-    implementation("com.github.termux.termux-app:terminal-view:0.118.3")
-    implementation("com.github.termux.termux-app:terminal-emulator:0.118.3")
 
     // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")

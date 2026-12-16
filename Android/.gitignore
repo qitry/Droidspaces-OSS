@@ -4,6 +4,7 @@
 build/
 .gradle/
 .kotlin/
+terminal-native/target/
 
 # Local configuration
 local.properties
