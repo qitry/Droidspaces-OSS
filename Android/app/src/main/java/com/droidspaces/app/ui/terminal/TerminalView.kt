@@ -85,7 +85,6 @@ class TerminalView @JvmOverloads constructor(
     private var dragging = false
     private var downTime = 0L
     private var pressedMouseButton = -1
-    private var pressedMouseButton = -1
 
     private val gestureDetector: GestureDetector
 
