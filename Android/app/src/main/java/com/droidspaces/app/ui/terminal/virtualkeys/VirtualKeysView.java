@@ -2,6 +2,7 @@ package com.droidspaces.app.ui.terminal.virtualkeys;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -338,14 +339,38 @@ public final class VirtualKeysView extends FrameLayout {
   }
 
   private void updateLayerVisibility() {
+    // Both grids stay VISIBLE and only the drawn layer changes. setVisibility
+    // calls requestLayout, which inside a Compose AndroidView remeasures the
+    // whole screen, and that is what made MORE feel delayed.
     if (mPrimaryGrid != null) {
-      mPrimaryGrid.setVisibility(mShowingSecondary ? GONE : VISIBLE);
+      mPrimaryGrid.setImportantForAccessibility(mShowingSecondary
+          ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+          : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
     if (mSecondaryGrid != null) {
-      mSecondaryGrid.setVisibility(mShowingSecondary ? VISIBLE : GONE);
+      mSecondaryGrid.setImportantForAccessibility(mShowingSecondary
+          ? IMPORTANT_FOR_ACCESSIBILITY_AUTO
+          : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
-    requestLayout();
     invalidate();
+  }
+
+  @Override
+  protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+    if (child == mPrimaryGrid && mShowingSecondary) return false;
+    if (child == mSecondaryGrid && !mShowingSecondary) return false;
+    return super.drawChild(canvas, child, drawingTime);
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent ev) {
+    GridLayout active = mShowingSecondary ? mSecondaryGrid : mPrimaryGrid;
+    if (active != null) {
+      // The layers share the same bounds, so send touches only to the one on
+      // screen; otherwise the hidden layer would take taps meant for the other.
+      return active.dispatchTouchEvent(ev);
+    }
+    return super.dispatchTouchEvent(ev);
   }
 
   private void replaceGrid(boolean primary, VirtualKeysInfo info) {
@@ -400,8 +425,11 @@ public final class VirtualKeysView extends FrameLayout {
 
         button.setOnClickListener(
             view -> {
-              performVirtualKeyButtonHapticFeedback(view, buttonInfo, button);
+              // Run the key action first: the haptic check reads a Settings
+              // entry through ContentResolver, and that query would otherwise
+              // sit between the tap and a layer switch.
               onAnyVirtualKeyButtonClick(view, buttonInfo, button);
+              performVirtualKeyButtonHapticFeedback(view, buttonInfo, button);
             });
 
         button.setOnTouchListener(
