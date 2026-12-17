@@ -1,6 +1,7 @@
 package com.droidspaces.app.ui.terminal
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -27,6 +28,7 @@ object TerminalLog {
     }
 
     fun line(context: Context, message: String) {
+        Log.i("DroidTerm", "K $message")
         runCatching {
             val f = ensureFile(context)
             val ts = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())

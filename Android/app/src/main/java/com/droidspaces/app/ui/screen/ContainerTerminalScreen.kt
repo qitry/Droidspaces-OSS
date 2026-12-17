@@ -474,7 +474,6 @@ private fun TerminalTabView(
                         setTextSize(fontSizePx)
                         keepScreenOn = true
                         isFocusableInTouchMode = true
-                        setBackgroundColor(virtualKeysBackground.toArgb())
 
                         if (activity != null) {
                             val client = TerminalBackEnd(

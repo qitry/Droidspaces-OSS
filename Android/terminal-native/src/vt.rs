@@ -1051,9 +1051,33 @@ fn publish_frame(state: &mut VtState, shared: &Shared) {
     let _ = snapshot.clean();
 
     let published = frame.clone();
+    let first = shared.frame_gen.load(Ordering::SeqCst) == 0;
     *shared.frame.lock() = Some(Arc::new(published));
     shared.frame_gen.fetch_add(1, Ordering::SeqCst);
     shared.raise(EV_TEXT);
+    if first {
+        let mut sample = String::new();
+        for y in 0..frame.rows.min(3) {
+            for x in 0..frame.cols {
+                if let Some(cell) = frame.cell(x, y) {
+                    let cluster = frame.cluster(cell);
+                    if !cluster.is_empty() {
+                        sample.push_str(cluster);
+                    }
+                }
+            }
+        }
+        crate::log::info(&format!(
+            "first frame {}x{} cells={} cursor={:?} bg={:?} fg={:?} sample={:?}",
+            frame.cols,
+            frame.rows,
+            frame.cells.len(),
+            frame.cursor,
+            frame.default_bg,
+            frame.default_fg,
+            sample.chars().take(40).collect::<String>()
+        ));
+    }
 }
 
 pub fn shared_events(shared: &Shared, timeout_ms: u64) -> u32 {

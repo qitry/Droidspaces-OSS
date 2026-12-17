@@ -80,6 +80,13 @@ if [ $? -ne 0 ]; then
     echo "WARNING: logcat collection failed, continuing without it"
 fi
 
+# Copy the app's own terminal engine log when present
+for terminal_log in /data/user/*/com.droidspaces.app/files/logs/terminal.log; do
+    if [ -f "${terminal_log}" ]; then
+        "${BUSYBOX}" cp "${terminal_log}" "${BUGREPORT_DIR}/terminal.log" 2>/dev/null && break
+    fi
+done
+
 # Copy the main daemon and boot module logs if they exist
 echo "Collecting daemon and boot logs..."
 for f in "${LOGS_DIR}/droidspacesd.log" "${LOGS_DIR}/boot-module.log"; do

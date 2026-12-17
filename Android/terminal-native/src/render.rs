@@ -464,7 +464,14 @@ pub fn attach_surface(
                 compatible_surface: Some(&surface),
                 apply_limit_buckets: false,
             })) {
-                Ok(a) => a,
+                Ok(a) => {
+                    let info = a.get_info();
+                    crate::log::info(&format!(
+                        "adapter backend={:?} type={:?} name={}",
+                        info.backend, info.device_type, info.name
+                    ));
+                    a
+                }
                 Err(e) => {
                     crate::log::error(&format!("request_adapter failed: {e:?}"));
                     drop(surface);
@@ -572,6 +579,7 @@ fn configure_surface(
         .find(|f| caps.formats.contains(f))
         .copied()
         .unwrap_or(caps.formats[0]);
+    crate::log::info(&format!("surface format={format:?} {width}x{height}"));
 
     let present_mode = if caps.present_modes.contains(&PresentMode::Mailbox) {
         PresentMode::Mailbox
