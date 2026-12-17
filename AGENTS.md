@@ -17,6 +17,10 @@ APK always carries the backend from the tree it was built from. BusyBox builds f
 `external/busybox` submodule: clone with `--recurse-submodules`, or run
 `git submodule update --init`.
 
+The app's terminal is not Termux: `Android/terminal-native/` is a Rust cdylib (libghostty-vt
+for VT emulation, cosmic-text, wgpu) loaded through JNI, built for `arm64-v8a` only. Gradle's
+`buildRustTerminal` task builds it before packaging.
+
 ## Build
 
 C backend:
@@ -26,7 +30,7 @@ make native            # build for the host arch, this is the real build command
 make aarch64           # cross builds: aarch64, x86_64, armhf, x86, riscv64
 make debug-hardened    # ASan, UBSan, LSan
 make all-build         # every arch
-make bump NEW=x.y.z    # set DS_VERSION in droidspaces.h
+make bump NEW=x.y.z    # set DS_VERSION in droidspaces.h, refresh contributors.json
 make format            # clang-format over src/
 ```
 
@@ -44,15 +48,38 @@ Android app, from `Android/`:
 ```
 
 Use the script, not gradle directly. Every build, backend or APK, runs on an amd64 Debian 13
-with `sudo scripts/debian-musl-cross.sh` done once: the APK build runs `make` too. CI runs `make all-tarball`, `scripts/mkdeb.sh`, then gradle, and does not check
-formatting, so `make format` is on you. A pushed `v*` tag that matches `DS_VERSION` publishes
-a release.
+with `sudo scripts/debian-musl-cross.sh` done once: the APK build runs `make` for the four
+phone arches and BusyBox too, then Rust for the terminal. The APK path also needs JDK 21,
+Android SDK platform 36 and NDK 28.2.13676358 (`ANDROID_NDK_HOME` or `ANDROID_NDK_ROOT`),
+Rust stable with the `aarch64-linux-android` target, Zig 0.17.1 on PATH or via `ZIG`, and
+either network access or `GHOSTTY_SOURCE_DIR` pointing at Ghostty commit
+`573c4a21e02311ae87844af26b6a7a179f82858e` (the pin in
+`Android/terminal-native/vendor/libghostty-vt-sys/build.rs`). CI sets these up; see
+`.github/workflows/ci.yml`. CI runs `make all-tarball`, `scripts/mkdeb.sh`, then Gradle, and
+does not check formatting, so `make format` is on you. A second CI job installs the x86_64
+build, starts the systemd daemon, and runs `make test`. A pushed `v*` tag that matches
+`DS_VERSION` publishes a release.
 
 Adding a new `.c` file means adding it to `SRCS` in the Makefile. There is no wildcard.
 
 The build is incremental: a header edit rebuilds only the objects that include it, and an
 unchanged arch is a no-op. Objects live under `output/.obj/<arch>`. A compiler or `CFLAGS`
 change is not tracked, so `make clean` after those.
+
+## Tests
+
+`make test` runs `python3 -m unittest discover -s tests -v` (black-box, no sudo). It drives
+the installed `droidspaces` through a running daemon as a member of the `droidspaces` group.
+Install the build and start `init/systemd-service/droidspaces.service` first. `require_daemon()`
+skips whole modules when no daemon answers, so an all-skipped run proves nothing.
+
+Environment knobs: `DS` picks the binary (default `droidspaces` on PATH), `DS_TEST_ROOTFS`
+points at an extracted rootfs or tarball to avoid downloading Alpine, `DS_TEST_CACHE` moves
+the cache, and `DS_TEST_MACVLAN_PARENT` names a wired host NIC for the positive macvlan test.
+Run one file with `python3 -m unittest discover -s tests -p 'test_cli.py' -v`.
+
+Never add `-P` (`--selinux-permissive`) to a test: on Linux it sets the host's SELinux to
+permissive and saves that into the container config.
 
 ## Testing and debugging on a device
 
@@ -202,8 +229,9 @@ Work down this list and stop at the first answer that holds.
 3. Does the platform already do it? musl and the syscalls on the backend, the Kotlin
    and Java stdlib and the Android framework on the app side. Mind the kernel 3.10
    floor and `minSdk = 26`.
-4. Does an installed dependency cover it? libsu, Compose, navigation, lifecycle, the Termux
-   terminal on the app side. Never add a new one for what a few lines can do.
+4. Does an installed dependency cover it? libsu, Compose, navigation, lifecycle, reorderable,
+   and the native Rust terminal crate on the app side. Never add a new one for what a few
+   lines can do.
 5. Can it be one line? Then it is one line.
 6. Only then write the smallest thing that works.
 
@@ -255,7 +283,8 @@ These are choke points. Bypassing one is a bug, not a shortcut.
   A new constant or type goes in the header of the folder that owns it (`net/net.h`,
   `config/config.h` for `struct ds_config`), even when other folders use it; the umbrella is
   for project-wide ones. Grep `src/` before writing a helper.
-- Logging is `ds_log`, `ds_warn`, `ds_error`, `ds_die`. Never a bare `fprintf` or `exit`.
+- Logging is `ds_log`, `ds_warn`, `ds_error`, `ds_die`. Never write a bare `fprintf` plus
+  `exit` by hand; direct `fprintf` is for config/file output and child daemons before logging.
 - `run_command_quiet` and `run_command_log` are the only sanctioned way to run an external
   binary. There is no `system()` in this tree and there must not be one.
 - Workspace paths come from `get_workspace_dir`, `get_pids_dir`, `get_net_dir`,
@@ -273,4 +302,4 @@ These are choke points. Bypassing one is a bug, not a shortcut.
 - The Compose BOM and material3 pins in `Android/app/build.gradle.kts` are deliberate. Compose
   1.12 and the newer material3 alphas need compileSdk 37 and AGP 9.
 - No new dependency when an installed one covers it. The app already has libsu, Compose,
-  navigation, lifecycle, reorderable, and the Termux terminal.
+  navigation, lifecycle, reorderable, and the native Rust terminal in `Android/terminal-native`.
