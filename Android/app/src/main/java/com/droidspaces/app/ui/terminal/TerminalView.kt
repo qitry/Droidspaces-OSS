@@ -19,6 +19,7 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -37,6 +38,11 @@ class TerminalView @JvmOverloads constructor(
 
     private var session: TerminalSession? = null
     private var viewClient: TerminalViewClient? = null
+    var onSurfaceInvalidated: (() -> Unit)? = null
+    @Volatile
+    private var surfaceInvalidReported = false
+    @Volatile
+    private var skipExitDetach = false
     private var fontSizePx: Float = 16f
     private var cellW: Int = 8
     private var cellH: Int = 16
@@ -85,6 +91,9 @@ class TerminalView @JvmOverloads constructor(
     private var dragging = false
     private var downTime = 0L
     private var pressedMouseButton = -1
+    private var mouseTapPending = false
+    private var touchWheelScrolling = false
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private val gestureDetector: GestureDetector
 
@@ -150,10 +159,23 @@ class TerminalView @JvmOverloads constructor(
             sessionId = newSession.id
             lastGen = 0
             forceRedraw = true
+            surfaceInvalidReported = false
         }
         wakeRender()
         ensureRenderThread()
         updateSessionGeometry()
+    }
+
+    private fun reportSurfaceInvalidated() {
+        if (surfaceInvalidReported) return
+        val callback = onSurfaceInvalidated ?: return
+        surfaceInvalidReported = true
+        // Leave the dead surface in place for the replacement view to replace;
+        // detaching from this thread later could tear down the new surface.
+        skipExitDetach = true
+        renderRunning = false
+        wakeRender()
+        post { callback() }
     }
 
     fun setTerminalViewClient(client: TerminalViewClient) {
@@ -190,6 +212,7 @@ class TerminalView @JvmOverloads constructor(
     private fun ensureRenderThread() {
         if (renderThread != null) return
         renderRunning = true
+        skipExitDetach = false
         renderThread = Thread({
             renderLoop()
         }, "ds-terminal-render").apply {
@@ -235,6 +258,7 @@ class TerminalView @JvmOverloads constructor(
         var attachedW = 0
         var attachedH = 0
         var renderFailures = 0
+        var attachFailures = 0
         var loggedRender = false
         while (renderRunning) {
             var doAttach: Surface? = null
@@ -271,42 +295,86 @@ class TerminalView @JvmOverloads constructor(
             }
 
             if (doAttach != null) {
-                if (attached != null && attachedId >= 0) {
-                    TerminalNative.nativeDetachSurface(attachedId)
-                }
-                val ok = TerminalNative.nativeAttachSurface(id, doAttach, doAttachW, doAttachH)
-                TerminalLog.line(context, "attach session=$id ${doAttachW}x${doAttachH} ok=$ok")
-                if (ok) {
-                    attached = doAttach
-                    attachedId = id
-                    attachedSurface = doAttach
-                    attachedW = doAttachW
-                    attachedH = doAttachH
-                    lastGen = 0
-                    lastBlink = false
-                    renderFailures = 0
-                    loggedRender = false
-                    updateSessionGeometry()
-                    if (doAttachW != pendingWidth || doAttachH != pendingHeight) {
-                        // Size changed while attaching; reattach on the next tick.
+                val sameSurface = attached != null && attachedId == id &&
+                    attached === doAttach && doAttach.isValid
+                if (sameSurface) {
+                    // A size change on the same Android Surface only needs the
+                    // existing wgpu swapchain reconfigured. Recreating the Vulkan
+                    // surface here races SurfaceFlinger during IME animations and
+                    // can fail with InvalidSurface / ERROR_SURFACE_LOST_KHR.
+                    if (TerminalNative.nativeResizeSurface(id, doAttachW, doAttachH)) {
+                        attachedW = doAttachW
+                        attachedH = doAttachH
+                        lastGen = 0
+                        lastBlink = false
+                        force = true
+                        updateSessionGeometry()
+                    } else {
+                        TerminalLog.line(
+                            context,
+                            "resize failed session=$id ${doAttachW}x${doAttachH}; reattaching"
+                        )
+                        TerminalNative.nativeDetachSurface(id)
+                        attached = null
+                        attachedId = -1L
+                        attachedSurface = null
                         lock.withLock {
                             pendingSurface = doAttach
+                            pendingWidth = doAttachW
+                            pendingHeight = doAttachH
                             changed.signalAll()
                         }
                     }
                 } else {
-                    // Keep the pending surface so the next pass retries attach
-                    // instead of going dark forever.
-                    lock.withLock {
-                        if (pendingSurface == null && attachedSurface == null) {
-                            pendingSurface = doAttach
-                            pendingWidth = doAttachW
-                            pendingHeight = doAttachH
-                        }
-                        changed.signalAll()
+                    if (attached != null && attachedId >= 0) {
+                        TerminalNative.nativeDetachSurface(attachedId)
                     }
-                    lock.withLock {
-                        if (renderRunning) changed.awaitNanos(200_000_000L)
+                    attached = null
+                    attachedId = -1L
+                    attachedSurface = null
+                    val ok = TerminalNative.nativeAttachSurface(id, doAttach, doAttachW, doAttachH)
+                    TerminalLog.line(context, "attach session=$id ${doAttachW}x${doAttachH} ok=$ok")
+                    if (ok) {
+                        attached = doAttach
+                        attachedId = id
+                        attachedSurface = doAttach
+                        attachedW = doAttachW
+                        attachedH = doAttachH
+                        lastGen = 0
+                        lastBlink = false
+                        renderFailures = 0
+                        attachFailures = 0
+                        loggedRender = false
+                        updateSessionGeometry()
+                        if (doAttachW != pendingWidth || doAttachH != pendingHeight) {
+                            // Size changed while attaching; resize on the next tick.
+                            lock.withLock {
+                                pendingSurface = doAttach
+                                changed.signalAll()
+                            }
+                        }
+                    } else {
+                        attachFailures++
+                        if (attachFailures >= 3) {
+                            TerminalLog.line(
+                                context,
+                                "attach failed $attachFailures times; requesting a fresh surface"
+                            )
+                            reportSurfaceInvalidated()
+                        }
+                        // Keep the pending surface so the next pass retries attach
+                        // instead of going dark forever.
+                        lock.withLock {
+                            if (pendingSurface == null && attachedSurface == null) {
+                                pendingSurface = doAttach
+                                pendingWidth = doAttachW
+                                pendingHeight = doAttachH
+                            }
+                            changed.signalAll()
+                        }
+                        lock.withLock {
+                            if (renderRunning) changed.awaitNanos(200_000_000L)
+                        }
                     }
                 }
             } else if (attached != null && id >= 0 && attachedId != id) {
@@ -353,6 +421,10 @@ class TerminalView @JvmOverloads constructor(
                                 "render not ready session=$id gen=$gen blink=$blinkOn force=$force failures=$renderFailures"
                             )
                         }
+                        if (renderFailures >= 2 && TerminalNative.nativeSurfaceInvalidated(id)) {
+                            TerminalLog.line(context, "surface invalidated session=$id; requesting a fresh surface")
+                            reportSurfaceInvalidated()
+                        }
                         // Surface not ready yet (timeout, occluded, lost): retry shortly.
                         lock.withLock {
                             forceRedraw = true
@@ -368,7 +440,7 @@ class TerminalView @JvmOverloads constructor(
                 }
             }
         }
-        if (attachedSurface != null && attachedId >= 0) {
+        if (!skipExitDetach && attachedSurface != null && attachedId >= 0) {
             TerminalNative.nativeDetachSurface(attachedId)
         }
     }
@@ -656,6 +728,7 @@ class TerminalView @JvmOverloads constructor(
             return true
         }
         gestureDetector.onTouchEvent(event)
+        val fromMouse = event.isFromSource(InputDevice.SOURCE_MOUSE)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -666,9 +739,12 @@ class TerminalView @JvmOverloads constructor(
                 scrollAccum = 0f
                 dragging = false
                 downTime = SystemClock.uptimeMillis()
-                if (s.isMouseTracking && !selecting) {
-                    pressedMouseButton = 0
-                    sendMouse(0, 0, event.x, event.y)
+                mouseTapPending = false
+                touchWheelScrolling = false
+                if (s.isMouseTracking && !selecting && !fromMouse) {
+                    // Defer the left press until release: a tap is a click, a
+                    // vertical drag is wheel up/down, never a left-button drag.
+                    mouseTapPending = true
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -681,11 +757,32 @@ class TerminalView @JvmOverloads constructor(
                     forceRedraw = true
                     wakeRender()
                 } else if (s.isMouseTracking) {
-                    if (pressedMouseButton >= 0 && (abs(event.x - downX) > cellW || abs(event.y - downY) > cellH)) {
-                        dragging = true
-                    }
-                    if (dragging) {
-                        sendMouse(2, pressedMouseButton, event.x, event.y)
+                    if (fromMouse) {
+                        if (event.buttonState != 0) {
+                            sendMouse(2, pressedMouseButton, event.x, event.y)
+                        }
+                    } else if (mouseTapPending || touchWheelScrolling) {
+                        val dx = abs(event.x - downX)
+                        val ady = abs(event.y - downY)
+                        if (mouseTapPending && (dx > touchSlop || ady > touchSlop)) {
+                            mouseTapPending = false
+                            touchWheelScrolling = ady >= dx
+                            scrollAccum = 0f
+                        }
+                        if (touchWheelScrolling) {
+                            scrollAccum += dy
+                            val notches = (scrollAccum / cellH).toInt().coerceIn(-10, 10)
+                            if (notches != 0) {
+                                scrollAccum -= notches * cellH
+                                // Finger down reveals older content = wheel up (3);
+                                // finger up reveals newer content = wheel down (4).
+                                val button = if (notches > 0) 3 else 4
+                                repeat(abs(notches)) {
+                                    sendMouse(0, button, event.x, event.y)
+                                    sendMouse(1, button, event.x, event.y)
+                                }
+                            }
+                        }
                     }
                 } else if (abs(event.x - downX) > cellW || abs(event.y - downY) > cellH) {
                     dragging = true
@@ -698,15 +795,26 @@ class TerminalView @JvmOverloads constructor(
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (s.isMouseTracking && pressedMouseButton >= 0) {
-                    sendMouse(1, pressedMouseButton, event.x, event.y)
-                    pressedMouseButton = -1
+                if (s.isMouseTracking) {
+                    if (fromMouse) {
+                        if (pressedMouseButton >= 0) {
+                            sendMouse(1, pressedMouseButton, event.x, event.y)
+                            pressedMouseButton = -1
+                        }
+                    } else if (mouseTapPending && !selecting) {
+                        sendMouse(0, 0, event.x, event.y)
+                        sendMouse(1, 0, event.x, event.y)
+                    }
                 }
+                mouseTapPending = false
+                touchWheelScrolling = false
                 scrollAccum = 0f
             }
             MotionEvent.ACTION_CANCEL -> {
+                mouseTapPending = false
+                touchWheelScrolling = false
                 scrollAccum = 0f
-                if (s.isMouseTracking && pressedMouseButton >= 0) {
+                if (s.isMouseTracking && fromMouse && pressedMouseButton >= 0) {
                     sendMouse(1, pressedMouseButton, event.x, event.y)
                     pressedMouseButton = -1
                 }
@@ -714,14 +822,17 @@ class TerminalView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_SCROLL -> {
                 val vscroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-                val lines = if (vscroll > 0) -3 else 3
                 if (s.isMouseTracking) {
-                    val button = if (lines > 0) 3 else 4
-                    repeat(abs(lines)) {
-                        sendMouse(0, button, event.x, event.y)
-                        sendMouse(1, button, event.x, event.y)
+                    if (vscroll != 0f) {
+                        val button = if (vscroll > 0) 3 else 4
+                        val count = max(1, abs(vscroll).roundToInt()).coerceAtMost(10)
+                        repeat(count) {
+                            sendMouse(0, button, event.x, event.y)
+                            sendMouse(1, button, event.x, event.y)
+                        }
                     }
-                } else {
+                } else if (vscroll != 0f) {
+                    val lines = if (vscroll > 0) -3 else 3
                     scrollLines(s, lines)
                 }
             }

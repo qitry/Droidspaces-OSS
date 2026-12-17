@@ -72,6 +72,8 @@ object TerminalNative {
     @JvmStatic external fun nativeSetTheme(id: Long, dark: Boolean, fg: Int, bg: Int, cursor: Int)
     @JvmStatic external fun nativeAttachSurface(id: Long, surface: Surface, width: Int, height: Int): Boolean
     @JvmStatic external fun nativeDetachSurface(id: Long)
+    @JvmStatic external fun nativeResizeSurface(id: Long, width: Int, height: Int): Boolean
+    @JvmStatic external fun nativeSurfaceInvalidated(id: Long): Boolean
     @JvmStatic external fun nativeRenderFrame(
         id: Long,
         width: Int,

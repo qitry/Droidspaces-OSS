@@ -444,6 +444,7 @@ struct VtState {
     selection_anchor: Option<libghostty_vt::grid_ref::TrackedGridRef<'static>>,
     selection_end: Option<libghostty_vt::grid_ref::TrackedGridRef<'static>>,
     frame: Frame,
+    logged_content: bool,
 }
 
 fn run_vt_thread(
@@ -521,6 +522,7 @@ fn run_vt_thread(
             mouse_tracking: false,
             alt_screen: false,
         },
+        logged_content: false,
     };
 
     let mut dirty = true;
@@ -875,14 +877,20 @@ fn underline_code(u: Underline) -> u16 {
 fn publish_frame(state: &mut VtState, shared: &Shared) {
     let snapshot = match state.render_state.update(&state.terminal) {
         Ok(s) => s,
-        Err(_) => return,
+        Err(e) => {
+            crate::log::error(&format!("render_state.update failed: {e}"));
+            return;
+        }
     };
 
     let cols = snapshot.cols().unwrap_or(state.frame.cols);
     let rows = snapshot.rows().unwrap_or(state.frame.rows);
     let colors = match snapshot.colors() {
         Ok(c) => c,
-        Err(_) => return,
+        Err(e) => {
+            crate::log::error(&format!("snapshot.colors failed: {e}"));
+            return;
+        }
     };
     let default_fg = colors.foreground;
     let default_bg = colors.background;
@@ -1055,18 +1063,19 @@ fn publish_frame(state: &mut VtState, shared: &Shared) {
     *shared.frame.lock() = Some(Arc::new(published));
     shared.frame_gen.fetch_add(1, Ordering::SeqCst);
     shared.raise(EV_TEXT);
-    if first {
-        let mut sample = String::new();
-        for y in 0..frame.rows.min(3) {
-            for x in 0..frame.cols {
-                if let Some(cell) = frame.cell(x, y) {
-                    let cluster = frame.cluster(cell);
-                    if !cluster.is_empty() {
-                        sample.push_str(cluster);
-                    }
+    let mut sample = String::new();
+    for y in 0..frame.rows.min(3) {
+        for x in 0..frame.cols {
+            if let Some(cell) = frame.cell(x, y) {
+                let cluster = frame.cluster(cell);
+                if !cluster.is_empty() {
+                    sample.push_str(cluster);
                 }
             }
         }
+    }
+    let sample: String = sample.chars().take(40).collect();
+    if first {
         crate::log::info(&format!(
             "first frame {}x{} cells={} cursor={:?} bg={:?} fg={:?} sample={:?}",
             frame.cols,
@@ -1075,7 +1084,14 @@ fn publish_frame(state: &mut VtState, shared: &Shared) {
             frame.cursor,
             frame.default_bg,
             frame.default_fg,
-            sample.chars().take(40).collect::<String>()
+            sample
+        ));
+    }
+    if !state.logged_content && !sample.trim().is_empty() {
+        state.logged_content = true;
+        crate::log::info(&format!(
+            "first content frame {}x{} cursor={:?} sample={:?}",
+            frame.cols, frame.rows, frame.cursor, sample
         ));
     }
 }

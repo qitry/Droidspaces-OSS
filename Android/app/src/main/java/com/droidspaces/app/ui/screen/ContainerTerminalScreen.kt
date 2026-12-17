@@ -437,6 +437,7 @@ private fun TerminalTabView(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefsManager = remember { PreferencesManager.getInstance(context) }
+    var surfaceGeneration by remember { mutableStateOf(0) }
     val fontSizePx = TerminalSessionService.globalSessionList[tab.id]?.fontSizePx ?: prefsManager.terminalFontSizePx
     val customFontPath = remember {
         prefsManager.terminalFontFile
@@ -467,10 +468,12 @@ private fun TerminalTabView(
         // The button rides inside the terminal's own Box, which is what keeps
         // it clear of the virtual keys row without hardcoding its height.
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            key(surfaceGeneration) {
             AndroidView(
                 factory = { ctx ->
                     TerminalView(ctx, null).apply {
                         TerminalScreenState.terminalView = WeakReference(this)
+                        onSurfaceInvalidated = { surfaceGeneration++ }
                         setTextSize(fontSizePx)
                         keepScreenOn = true
                         isFocusableInTouchMode = true
@@ -541,6 +544,7 @@ private fun TerminalTabView(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+            }
         }
 
         AndroidView(

@@ -459,6 +459,26 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_TerminalNative_nativeResizeSurface(
+    _unowned: EnvUnowned,
+    _class: JClass,
+    id: jlong,
+    width: jint,
+    height: jint,
+) -> jboolean {
+    render::resize_surface(id as u64, width.max(1) as u32, height.max(1) as u32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_TerminalNative_nativeSurfaceInvalidated(
+    _unowned: EnvUnowned,
+    _class: JClass,
+    id: jlong,
+) -> jboolean {
+    render::surface_invalidated(id as u64)
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_TerminalNative_nativeRenderFrame(
     mut unowned: EnvUnowned,
     _class: JClass,

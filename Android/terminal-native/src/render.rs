@@ -3,33 +3,34 @@ use std::ffi::c_void;
 #[cfg(target_os = "android")]
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 #[cfg(target_os = "android")]
-use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle, DisplayHandle, HasDisplayHandle};
+use raw_window_handle::{
+    AndroidDisplayHandle, AndroidNdkWindowHandle, DisplayHandle, HasDisplayHandle,
+};
 use wgpu::{
-    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState,
-    Buffer, BufferBindingType, BufferDescriptor, BufferUsages, Color, ColorTargetState,
-    ColorWrites, CommandEncoderDescriptor, Device,
-    Extent3d, FilterMode, FragmentState, Instance,
-    LoadOp, MultisampleState, Operations, PipelineLayout, PipelineLayoutDescriptor,
-    PrimitiveState, Queue, RenderPassColorAttachment, RenderPassDescriptor,
-    RenderPipeline, RenderPipelineDescriptor, SamplerBindingType,
-    SamplerDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp,
-    Surface, SurfaceConfiguration, SurfaceTexture, Texture,
+    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayoutDescriptor,
+    BindGroupLayoutEntry, BindingResource, BindingType, BlendState, Buffer, BufferBindingType,
+    BufferDescriptor, BufferUsages, Color, ColorTargetState, ColorWrites, CommandEncoderDescriptor,
+    Device, Extent3d, FilterMode, FragmentState, Instance, LoadOp, MultisampleState, Operations,
+    PipelineLayout, PipelineLayoutDescriptor, PrimitiveState, Queue, RenderPassColorAttachment,
+    RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, SamplerBindingType,
+    SamplerDescriptor, ShaderModuleDescriptor, ShaderSource, ShaderStages, StoreOp, Surface,
+    SurfaceConfiguration, SurfaceTexture, TexelCopyBufferLayout, TexelCopyTextureInfo, Texture,
     TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
-    TextureUsages, TextureViewDescriptor, TextureViewDimension, TexelCopyBufferLayout,
-    TexelCopyTextureInfo, VertexAttribute, VertexBufferLayout, VertexFormat, VertexState,
-    VertexStepMode, PollType,
+    TextureUsages, TextureViewDescriptor, TextureViewDimension, VertexAttribute,
+    VertexBufferLayout, VertexFormat, VertexState, VertexStepMode,
+};
+use wgpu::{
+    Backends, DeviceDescriptor, ExperimentalFeatures, InstanceDescriptor, InstanceFlags,
+    MemoryHints, RequestAdapterOptions, Trace,
 };
 #[cfg(target_os = "android")]
-use wgpu::{Backends, DeviceDescriptor, ExperimentalFeatures, InstanceDescriptor, MemoryHints, Trace};
-#[cfg(target_os = "android")]
-use wgpu::{CompositeAlphaMode, PresentMode, RequestAdapterOptions, SurfaceTargetUnsafe};
+use wgpu::{CompositeAlphaMode, PresentMode, SurfaceTargetUnsafe};
 
-use crate::frame::{Frame, FLAG_BOLD, FLAG_ITALIC, FLAG_OVERLINE, FLAG_STRIKE, underline_kind};
+use crate::frame::{FLAG_BOLD, FLAG_ITALIC, FLAG_OVERLINE, FLAG_STRIKE, Frame, underline_kind};
 use crate::vt::Session;
 
 static GPU: parking_lot::Mutex<Option<Gpu>> = parking_lot::Mutex::new(None);
@@ -54,6 +55,7 @@ struct Gpu {
     adapter: wgpu::Adapter,
     device: Device,
     queue: Queue,
+    lost: Arc<AtomicBool>,
     atlas_texture: Texture,
     pipeline_layout: PipelineLayout,
     pipelines: HashMap<TextureFormat, RenderPipeline>,
@@ -68,17 +70,15 @@ struct Gpu {
 struct SurfaceState {
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    #[cfg(target_os = "android")]
-    window: *mut c_void,
     width: u32,
     height: u32,
     last_gen: u64,
     last_blink: bool,
     last_font_bits: u32,
     needs_full: bool,
+    invalid: bool,
+    logged_first: bool,
 }
-
-unsafe impl Send for SurfaceState {}
 
 #[cfg(target_os = "android")]
 #[derive(Debug)]
@@ -274,11 +274,91 @@ fn create_pipeline(
     })
 }
 
-fn init_gpu(
-    instance: &Instance,
-    adapter: &wgpu::Adapter,
+fn is_device_loss_text(text: &str) -> bool {
+    ["Parent device is lost", "Device Lost", "device is lost"]
+        .iter()
+        .any(|marker| text.contains(marker))
+}
+
+fn log_gpu_error(error: &wgpu::Error, lost: &Arc<AtomicBool>) {
+    let detail = format!("{error:?}");
+    if is_device_loss_text(&detail) {
+        lost.store(true, Ordering::Release);
+    }
+    crate::log::error(&format!("wgpu error: {detail}"));
+}
+
+fn init_gpu() -> Result<Gpu, String> {
+    let instance = new_instance();
+    let adapter = block_on(instance.request_adapter(&RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::None,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+        apply_limit_buckets: false,
+    }))
+    .map_err(|e| format!("request_adapter failed: {e:?}"))?;
+    let info = adapter.get_info();
+    crate::log::info(&format!(
+        "adapter backend={:?} type={:?} name={}",
+        info.backend, info.device_type, info.name
+    ));
+
+    let desc = DeviceDescriptor {
+        label: Some("droidspaces-terminal-device"),
+        required_features: wgpu::Features::empty(),
+        required_limits: adapter.limits(),
+        default_queue: wgpu::QueueDescriptor {
+            label: Some("droidspaces-terminal-queue"),
+        },
+        experimental_features: ExperimentalFeatures::disabled(),
+        memory_hints: MemoryHints::default(),
+        trace: Trace::Off,
+    };
+    let (device, queue) = block_on(adapter.request_device(&desc))
+        .map_err(|e| format!("request_device failed: {e:?}"))?;
+
+    let lost = Arc::new(AtomicBool::new(false));
+    let lost_cb = lost.clone();
+    device.set_device_lost_callback(move |reason, message| {
+        lost_cb.store(true, Ordering::Release);
+        crate::log::error(&format!("wgpu device lost: {reason:?}: {message}"));
+    });
+    let lost_err = lost.clone();
+    device.on_uncaptured_error(Arc::new(move |error| {
+        log_gpu_error(&error, &lost_err);
+    }));
+
+    Ok(init_gpu_resources(instance, adapter, device, queue, lost))
+}
+
+#[cfg(target_os = "android")]
+fn new_instance() -> Instance {
+    Instance::new(InstanceDescriptor {
+        backends: Backends::VULKAN,
+        flags: InstanceFlags::DISCARD_HAL_LABELS,
+        memory_budget_thresholds: Default::default(),
+        backend_options: Default::default(),
+        display: Some(Box::new(AndroidDisplay)),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn new_instance() -> Instance {
+    Instance::new(InstanceDescriptor {
+        backends: Backends::VULKAN,
+        flags: InstanceFlags::DISCARD_HAL_LABELS,
+        memory_budget_thresholds: Default::default(),
+        backend_options: Default::default(),
+        display: None,
+    })
+}
+
+fn init_gpu_resources(
+    instance: Instance,
+    adapter: wgpu::Adapter,
     device: Device,
     queue: Queue,
+    lost: Arc<AtomicBool>,
 ) -> Gpu {
     let atlas_texture = device.create_texture(&TextureDescriptor {
         label: Some("droidspaces-terminal-atlas"),
@@ -381,10 +461,11 @@ fn init_gpu(
     });
 
     Gpu {
-        instance: instance.clone(),
-        adapter: adapter.clone(),
+        instance,
+        adapter,
         device,
         queue,
+        lost,
         atlas_texture,
         pipeline_layout,
         pipelines: HashMap::new(),
@@ -397,17 +478,107 @@ fn init_gpu(
     }
 }
 
-#[cfg(target_os = "android")]
-fn ensure_instance() -> Instance {
-    Instance::new(InstanceDescriptor {
-        backends: Backends::VULKAN | Backends::GL,
-        flags: Default::default(),
-        memory_budget_thresholds: Default::default(),
-        backend_options: Default::default(),
-        display: Some(Box::new(AndroidDisplay)),
-    })
+fn ensure_gpu(guard: &mut Option<Gpu>) -> Result<&mut Gpu, String> {
+    let needs_new = match guard.as_ref() {
+        Some(gpu) => gpu.lost.load(Ordering::Acquire),
+        None => true,
+    };
+    if needs_new {
+        // Drop the old device and every surface bound to its instance before
+        // creating the replacement.
+        *guard = None;
+        *guard = Some(init_gpu()?);
+    }
+    Ok(guard.as_mut().expect("GPU slot initialized above"))
 }
 
+#[cfg(target_os = "android")]
+fn select_surface_format(caps: &wgpu::SurfaceCapabilities) -> Option<TextureFormat> {
+    let rgba_family = |candidate: &TextureFormat| {
+        matches!(
+            candidate,
+            TextureFormat::Rgba8Unorm
+                | TextureFormat::Bgra8Unorm
+                | TextureFormat::Rgba8UnormSrgb
+                | TextureFormat::Bgra8UnormSrgb
+        )
+    };
+    let carries_color = |candidate: &TextureFormat| candidate.components() >= 3;
+    if let Some(format) = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| *f == TextureFormat::Rgba8Unorm)
+    {
+        return Some(format);
+    }
+    if let Some(format) = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| rgba_family(f) && !f.has_srgb_suffix())
+    {
+        crate::log::warn(&format!("surface format fallback: {format:?}"));
+        return Some(format);
+    }
+    if let Some(format) = caps.formats.iter().copied().find(|f| rgba_family(f)) {
+        crate::log::warn(&format!("surface format fallback (srgb): {format:?}"));
+        return Some(format);
+    }
+    if let Some(format) = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| !f.has_srgb_suffix() && carries_color(f))
+    {
+        crate::log::warn(&format!("surface format fallback (non-rgba): {format:?}"));
+        return Some(format);
+    }
+    caps.formats
+        .iter()
+        .copied()
+        .find(|f| carries_color(f))
+        .inspect(|format| {
+            crate::log::warn(&format!("surface format fallback (unusual): {format:?}"));
+        })
+}
+
+#[cfg(target_os = "android")]
+fn select_present_mode(caps: &wgpu::SurfaceCapabilities) -> PresentMode {
+    if caps.present_modes.contains(&PresentMode::Mailbox) {
+        PresentMode::Mailbox
+    } else if caps.present_modes.contains(&PresentMode::Fifo) {
+        PresentMode::Fifo
+    } else if caps.present_modes.contains(&PresentMode::AutoVsync) {
+        PresentMode::AutoVsync
+    } else {
+        caps.present_modes
+            .first()
+            .copied()
+            .unwrap_or(PresentMode::Fifo)
+    }
+}
+
+fn configure_checked(
+    device: &Device,
+    surface: &Surface<'static>,
+    config: &SurfaceConfiguration,
+) -> bool {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    surface.configure(device, config);
+    match block_on(scope.pop()) {
+        None => true,
+        Some(error) => {
+            crate::log::error(&format!(
+                "surface configure failed {}x{} {:?}: {error:?}",
+                config.width, config.height, config.format
+            ));
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
 pub fn attach_surface(
     session_id: u64,
     env: *mut c_void,
@@ -418,122 +589,154 @@ pub fn attach_surface(
     if surface_obj.is_null() || width == 0 || height == 0 {
         return false;
     }
-
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (session_id, env, surface_obj, width, height);
-        return false;
-    }
-
-    #[cfg(target_os = "android")]
     let window = unsafe { android::from_surface(env, surface_obj) };
-    #[cfg(target_os = "android")]
     if window.is_null() {
+        crate::log::error("attach_surface: ANativeWindow_fromSurface returned null");
         return false;
     }
-    #[cfg(target_os = "android")]
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        attach_surface_inner(session_id, window, width, height)
+    }));
+    let ok = match result {
+        Ok(ok) => ok,
+        Err(payload) => {
+            crate::log::error(&format!(
+                "attach_surface panicked: {}",
+                panic_text(payload.as_ref())
+            ));
+            false
+        }
+    };
+    // The Vulkan surface created from this window keeps its own reference;
+    // release the caller-owned reference from ANativeWindow_fromSurface.
+    android::release(window);
+    ok
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn attach_surface(
+    session_id: u64,
+    env: *mut c_void,
+    surface_obj: *mut c_void,
+    width: u32,
+    height: u32,
+) -> bool {
+    let _ = (session_id, env, surface_obj, width, height);
+    false
+}
+
+#[cfg(target_os = "android")]
+fn attach_surface_inner(session_id: u64, window: *mut c_void, width: u32, height: u32) -> bool {
     unsafe {
         android::set_buffers_geometry(window, width as i32, height as i32);
     }
 
-    #[cfg(target_os = "android")]
-    let instance = {
-        let guard = GPU.lock();
-        match guard.as_ref() {
-            Some(gpu) => gpu.instance.clone(),
-            None => {
-                drop(guard);
-                ensure_instance()
-            }
+    let mut guard = GPU.lock();
+    let gpu = match ensure_gpu(&mut guard) {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            crate::log::error(&format!("attach_surface: {e}"));
+            return false;
         }
     };
 
-    #[cfg(target_os = "android")]
-    {
-        let mut guard = GPU.lock();
-        let needs_adapter = guard.is_none();
-        if needs_adapter {
-            let surface = create_wgpu_surface(&instance, window);
-            let Some(surface) = surface else {
-                android::release(window);
-                return false;
-            };
-            let adapter = match block_on(instance.request_adapter(&RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                force_fallback_adapter: false,
-                compatible_surface: Some(&surface),
-                apply_limit_buckets: false,
-            })) {
-                Ok(a) => {
-                    let info = a.get_info();
-                    crate::log::info(&format!(
-                        "adapter backend={:?} type={:?} name={}",
-                        info.backend, info.device_type, info.name
-                    ));
-                    a
-                }
-                Err(e) => {
-                    crate::log::error(&format!("request_adapter failed: {e:?}"));
-                    drop(surface);
-                    android::release(window);
-                    return false;
-                }
-            };
-            let desc = DeviceDescriptor {
-                label: Some("droidspaces-terminal-device"),
-                required_features: wgpu::Features::empty(),
-                required_limits: adapter.limits(),
-                default_queue: wgpu::QueueDescriptor {
-                    label: Some("droidspaces-terminal-queue"),
-                },
-                experimental_features: ExperimentalFeatures::disabled(),
-                memory_hints: MemoryHints::default(),
-                trace: Trace::Off,
-            };
-            let (device, queue) = match block_on(adapter.request_device(&desc)) {
-                Ok(v) => v,
-                Err(e) => {
-                    crate::log::error(&format!("request_device failed: {e:?}"));
-                    drop(surface);
-                    android::release(window);
-                    return false;
-                }
-            };
-            *guard = Some(init_gpu(&instance, &adapter, device, queue));
-            let gpu = guard.as_mut().unwrap();
-            let state = match configure_surface(gpu, surface, window, width, height) {
-                Some(s) => s,
-                None => {
-                    android::release(window);
-                    return false;
-                }
-            };
-            gpu.surfaces.insert(session_id, state);
-            true
-        } else {
-            let gpu = guard.as_mut().unwrap();
-            if let Some(old) = gpu.surfaces.remove(&session_id) {
-                drop(old.surface);
-                android::release(old.window);
-            }
-            let surface = match create_wgpu_surface(&gpu.instance, window) {
-                Some(s) => s,
-                None => {
-                    android::release(window);
-                    return false;
-                }
-            };
-            let state = match configure_surface(gpu, surface, window, width, height) {
-                Some(s) => s,
-                None => {
-                    android::release(window);
-                    return false;
-                }
-            };
-            gpu.surfaces.insert(session_id, state);
-            true
-        }
+    // Two live Vulkan surfaces on one ANativeWindow make swapchain creation fail.
+    if let Some(old) = gpu.surfaces.remove(&session_id) {
+        drop(old);
     }
+
+    let Some(surface) = create_wgpu_surface(&gpu.instance, window) else {
+        return false;
+    };
+    let caps = surface.get_capabilities(&gpu.adapter);
+    if caps.formats.is_empty() {
+        crate::log::error("surface reports no formats");
+        return false;
+    }
+    let Some(format) = select_surface_format(&caps) else {
+        crate::log::error("surface reports no color format");
+        return false;
+    };
+    let present_mode = select_present_mode(&caps);
+    let alpha_mode = if caps.alpha_modes.contains(&CompositeAlphaMode::Opaque) {
+        CompositeAlphaMode::Opaque
+    } else {
+        CompositeAlphaMode::Auto
+    };
+
+    let config = SurfaceConfiguration {
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: wgpu::SurfaceColorSpace::Srgb,
+        width,
+        height,
+        present_mode,
+        desired_maximum_frame_latency: 2,
+        alpha_mode,
+        view_formats: vec![],
+    };
+    if !configure_checked(&gpu.device, &surface, &config) {
+        return false;
+    }
+
+    if !gpu.pipelines.contains_key(&format) {
+        let pipeline = create_pipeline(&gpu.device, &gpu.pipeline_layout, format);
+        gpu.pipelines.insert(format, pipeline);
+    }
+    crate::log::info(&format!(
+        "surface configured {width}x{height} format={format:?} present={present_mode:?} alpha={alpha_mode:?}"
+    ));
+    gpu.surfaces.insert(
+        session_id,
+        SurfaceState {
+            surface,
+            config,
+            width,
+            height,
+            last_gen: 0,
+            last_blink: false,
+            last_font_bits: 0,
+            needs_full: true,
+            invalid: false,
+            logged_first: false,
+        },
+    );
+    true
+}
+
+pub fn resize_surface(session_id: u64, width: u32, height: u32) -> bool {
+    if width == 0 || height == 0 {
+        return false;
+    }
+    let mut guard = GPU.lock();
+    let Some(gpu) = guard.as_mut() else {
+        return false;
+    };
+    let Some(state) = gpu.surfaces.get_mut(&session_id) else {
+        return false;
+    };
+    if state.invalid {
+        return false;
+    }
+    if state.width == width && state.height == height {
+        return true;
+    }
+    let old_width = state.width;
+    let old_height = state.height;
+    state.width = width;
+    state.height = height;
+    state.config.width = width;
+    state.config.height = height;
+    if !configure_checked(&gpu.device, &state.surface, &state.config) {
+        state.invalid = true;
+        return false;
+    }
+    state.last_gen = 0;
+    state.last_blink = false;
+    crate::log::info(&format!(
+        "surface resized {old_width}x{old_height} -> {width}x{height}"
+    ));
+    true
 }
 
 #[cfg(target_os = "android")]
@@ -555,86 +758,27 @@ fn create_wgpu_surface(instance: &Instance, window: *mut c_void) -> Option<Surfa
     }
 }
 
-#[cfg(target_os = "android")]
-fn configure_surface(
-    gpu: &mut Gpu,
-    surface: Surface<'static>,
-    window: *mut c_void,
-    width: u32,
-    height: u32,
-) -> Option<SurfaceState> {
-    let caps = surface.get_capabilities(&gpu.adapter);
-    if caps.formats.is_empty() {
-        crate::log::error("surface reports no formats");
-        return None;
-    }
-    let preferred = [
-        TextureFormat::Rgba8Unorm,
-        TextureFormat::Bgra8Unorm,
-        TextureFormat::Rgba8UnormSrgb,
-        TextureFormat::Bgra8UnormSrgb,
-    ];
-    let format = preferred
-        .iter()
-        .find(|f| caps.formats.contains(f))
-        .copied()
-        .unwrap_or(caps.formats[0]);
-    crate::log::info(&format!("surface format={format:?} {width}x{height}"));
-
-    let present_mode = if caps.present_modes.contains(&PresentMode::Mailbox) {
-        PresentMode::Mailbox
-    } else if caps.present_modes.contains(&PresentMode::Fifo) {
-        PresentMode::Fifo
-    } else {
-        caps.present_modes[0]
-    };
-
-    let alpha_mode = if caps.alpha_modes.contains(&CompositeAlphaMode::Opaque) {
-        CompositeAlphaMode::Opaque
-    } else {
-        CompositeAlphaMode::Auto
-    };
-
-    let config = SurfaceConfiguration {
-        usage: TextureUsages::RENDER_ATTACHMENT,
-        format,
-        color_space: wgpu::SurfaceColorSpace::Auto,
-        width,
-        height,
-        present_mode,
-        desired_maximum_frame_latency: 2,
-        alpha_mode,
-        view_formats: vec![],
-    };
-    surface.configure(&gpu.device, &config);
-
-    if !gpu.pipelines.contains_key(&format) {
-        let pipeline = create_pipeline(&gpu.device, &gpu.pipeline_layout, format);
-        gpu.pipelines.insert(format, pipeline);
-    }
-
-    Some(SurfaceState {
-        surface,
-        config,
-        window,
-        width,
-        height,
-        last_gen: 0,
-        last_blink: false,
-        last_font_bits: 0,
-        needs_full: true,
-    })
-}
-
 pub fn detach_surface(session_id: u64) {
     let mut guard = GPU.lock();
     if let Some(gpu) = guard.as_mut() {
         if let Some(state) = gpu.surfaces.remove(&session_id) {
             drop(state.surface);
-            #[cfg(target_os = "android")]
-            android::release(state.window);
         }
     }
+}
+
+pub fn surface_invalidated(session_id: u64) -> bool {
+    let mut guard = GPU.lock();
+    let Some(gpu) = guard.as_mut() else {
+        return false;
+    };
+    if gpu.lost.load(Ordering::Acquire) {
+        return true;
+    }
+    gpu.surfaces
+        .get(&session_id)
+        .map(|state| state.invalid)
+        .unwrap_or(false)
 }
 
 pub fn render_frame(
@@ -658,13 +802,46 @@ pub fn render_frame(
     let Some(gpu) = guard.as_mut() else {
         return false;
     };
+    if gpu.lost.load(Ordering::Acquire) {
+        return false;
+    }
 
     let Some(mut state) = gpu.surfaces.remove(&session_id) else {
         return false;
     };
-    let result = render_with_state(gpu, &mut state, session, frame, frame_gen, width, height, blink_on, force);
+    if state.invalid {
+        gpu.surfaces.insert(session_id, state);
+        return false;
+    }
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        render_with_state(
+            gpu, &mut state, session, frame, frame_gen, width, height, blink_on, force,
+        )
+    }));
+    let ok = match result {
+        Ok(ok) => ok,
+        Err(payload) => {
+            crate::log::error(&format!(
+                "render_frame panicked: {}",
+                panic_text(payload.as_ref())
+            ));
+            state.invalid = true;
+            false
+        }
+    };
     gpu.surfaces.insert(session_id, state);
-    result
+    ok
+}
+
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(text) = payload.downcast_ref::<&'static str>() {
+        (*text).to_string()
+    } else if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else {
+        "unknown panic payload".to_string()
+    }
 }
 
 fn render_with_state(
@@ -678,21 +855,20 @@ fn render_with_state(
     blink_on: bool,
     force: bool,
 ) -> bool {
-    let mut reconfigured = false;
     if state.width != width || state.height != height {
         state.width = width;
         state.height = height;
         state.config.width = width;
         state.config.height = height;
-        state.surface.configure(&gpu.device, &state.config);
+        if !configure_checked(&gpu.device, &state.surface, &state.config) {
+            state.invalid = true;
+            return false;
+        }
         state.last_gen = 0;
         state.last_blink = false;
-        state.needs_full = true;
-        reconfigured = true;
     }
 
     if !force
-        && !reconfigured
         && state.last_gen == frame_gen
         && state.last_blink == blink_on
         && state.last_font_bits == session.shared.font_size_bits.load(Ordering::Relaxed)
@@ -705,6 +881,7 @@ fn render_with_state(
     let font_size = f32::from_bits(session.shared.font_size_bits.load(Ordering::Relaxed)).max(1.0);
 
     let mut instances: Vec<InstanceData> = Vec::with_capacity(frame.cells.len() * 2);
+    let mut glyph_instances = 0usize;
 
     // Build instances while holding the font engine lock so the atlas stays consistent.
     {
@@ -738,9 +915,10 @@ fn render_with_state(
                 let ph = cell_h_f;
 
                 let is_cursor_cell = cursor_visible
-                    && cursor.map(|c| c.x as u32 == x && c.y as u32 == y).unwrap_or(false);
-                let cursor_block = is_cursor_cell
-                    && cursor.map(|c| c.style == 0).unwrap_or(false);
+                    && cursor
+                        .map(|c| c.x as u32 == x && c.y as u32 == y)
+                        .unwrap_or(false);
+                let cursor_block = is_cursor_cell && cursor.map(|c| c.style == 0).unwrap_or(false);
 
                 let mut fg = cell.fg;
                 let mut bg = cell.bg;
@@ -846,7 +1024,9 @@ fn render_with_state(
                                 continue;
                             }
                             let gx = px + glyph.x.round() + atlas_glyph.left as f32;
-                            let gy = baseline - glyph.font_size * glyph.y_offset - atlas_glyph.top as f32;
+                            let gy = baseline
+                                - glyph.font_size * glyph.y_offset
+                                - atlas_glyph.top as f32;
                             let u0 = atlas_glyph.x as f32 / atlas_size;
                             let v0 = atlas_glyph.y as f32 / atlas_size;
                             let u1 = (atlas_glyph.x + atlas_glyph.w as i32) as f32 / atlas_size;
@@ -858,6 +1038,7 @@ fn render_with_state(
                                 color: rgba(fg, 1.0),
                                 params: [mode, 0.0, 0.0, 0.0],
                             });
+                            glyph_instances += 1;
                         }
                     }
                 }
@@ -1004,7 +1185,8 @@ fn render_with_state(
     let uniforms = Uniforms {
         screen: [width as f32, height as f32, 0.0, 0.0],
     };
-    gpu.queue.write_buffer(&gpu.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+    gpu.queue
+        .write_buffer(&gpu.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     if !instances.is_empty() {
         gpu.queue
             .write_buffer(&gpu.vertex_buffer, 0, bytemuck::cast_slice(&instances));
@@ -1016,7 +1198,9 @@ fn render_with_state(
         wgpu::CurrentSurfaceTexture::Success(t) => t,
         wgpu::CurrentSurfaceTexture::Suboptimal(t) => {
             let result = draw_and_present(gpu, state, t, &instances, bg);
-            state.surface.configure(&gpu.device, &state.config);
+            if !configure_checked(&gpu.device, &state.surface, &state.config) {
+                state.invalid = true;
+            }
             if result {
                 state.last_gen = frame_gen;
             }
@@ -1027,13 +1211,20 @@ fn render_with_state(
         wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
             return false;
         }
-        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-            state.surface.configure(&gpu.device, &state.config);
+        wgpu::CurrentSurfaceTexture::Outdated => {
+            if !configure_checked(&gpu.device, &state.surface, &state.config) {
+                state.invalid = true;
+            }
             state.last_gen = 0;
-            state.needs_full = true;
+            return false;
+        }
+        wgpu::CurrentSurfaceTexture::Lost => {
+            crate::log::warn("surface lost during acquire");
+            state.invalid = true;
             return false;
         }
         wgpu::CurrentSurfaceTexture::Validation => {
+            crate::log::warn("surface acquire validation error");
             return false;
         }
     };
@@ -1043,29 +1234,42 @@ fn render_with_state(
         state.last_gen = frame_gen;
         state.last_blink = blink_on;
         state.last_font_bits = session.shared.font_size_bits.load(Ordering::Relaxed);
+        if !state.logged_first {
+            state.logged_first = true;
+            crate::log::info(&format!(
+                "frame drawn {}x{} cells={} instances={} glyphs={} bg={:?}",
+                width,
+                height,
+                frame.cols as u32 * frame.rows as u32,
+                instances.len(),
+                glyph_instances,
+                frame.default_bg
+            ));
+        }
     }
     result
 }
 
-fn draw_and_present(
+fn draw_to_view(
     gpu: &Gpu,
-    state: &SurfaceState,
-    surface_tex: SurfaceTexture,
+    format: TextureFormat,
+    view: &wgpu::TextureView,
     instances: &[InstanceData],
     bg: [f32; 4],
 ) -> bool {
-    let view = surface_tex.texture.create_view(&TextureViewDescriptor::default());
-    let Some(pipeline) = gpu.pipelines.get(&state.config.format) else {
+    let Some(pipeline) = gpu.pipelines.get(&format) else {
         return false;
     };
-    let mut encoder = gpu.device.create_command_encoder(&CommandEncoderDescriptor {
-        label: Some("droidspaces-terminal-encoder"),
-    });
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor {
+            label: Some("droidspaces-terminal-encoder"),
+        });
     {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("droidspaces-terminal-pass"),
             color_attachments: &[Some(RenderPassColorAttachment {
-                view: &view,
+                view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
@@ -1091,9 +1295,24 @@ fn draw_and_present(
         }
     }
     gpu.queue.submit(Some(encoder.finish()));
-    gpu.queue.present(surface_tex);
-    let _ = gpu.device.poll(PollType::Poll);
     true
+}
+
+fn draw_and_present(
+    gpu: &Gpu,
+    state: &SurfaceState,
+    surface_tex: SurfaceTexture,
+    instances: &[InstanceData],
+    bg: [f32; 4],
+) -> bool {
+    let view = surface_tex
+        .texture
+        .create_view(&TextureViewDescriptor::default());
+    let ok = draw_to_view(gpu, state.config.format, &view, instances, bg);
+    if ok {
+        gpu.queue.present(surface_tex);
+    }
+    ok
 }
 
 #[cfg(target_os = "android")]
@@ -1120,8 +1339,9 @@ mod android {
     }
 
     pub unsafe fn set_buffers_geometry(window: *mut c_void, width: i32, height: i32) {
-        unsafe {
-            ANativeWindow_setBuffersGeometry(window, width, height, 1);
+        let ret = unsafe { ANativeWindow_setBuffersGeometry(window, width, height, 1) };
+        if ret != 0 {
+            crate::log::error(&format!("ANativeWindow_setBuffersGeometry failed: {ret}"));
         }
     }
 
