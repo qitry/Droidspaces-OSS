@@ -90,6 +90,7 @@ object TerminalNative {
     @JvmStatic external fun nativeFinishIfRunning(id: Long)
     @JvmStatic external fun nativeIsMouseTracking(id: Long): Boolean
     @JvmStatic external fun nativeIsAltScreen(id: Long): Boolean
+    @JvmStatic external fun nativeSetLogFile(path: String)
 
     const val EV_TEXT = 1
     const val EV_TITLE = 2

@@ -465,7 +465,8 @@ pub fn attach_surface(
                 apply_limit_buckets: false,
             })) {
                 Ok(a) => a,
-                Err(_) => {
+                Err(e) => {
+                    crate::log::error(&format!("request_adapter failed: {e:?}"));
                     drop(surface);
                     android::release(window);
                     return false;
@@ -484,7 +485,8 @@ pub fn attach_surface(
             };
             let (device, queue) = match block_on(adapter.request_device(&desc)) {
                 Ok(v) => v,
-                Err(_) => {
+                Err(e) => {
+                    crate::log::error(&format!("request_device failed: {e:?}"));
                     drop(surface);
                     android::release(window);
                     return false;
@@ -556,6 +558,7 @@ fn configure_surface(
 ) -> Option<SurfaceState> {
     let caps = surface.get_capabilities(&gpu.adapter);
     if caps.formats.is_empty() {
+        crate::log::error("surface reports no formats");
         return None;
     }
     let preferred = [

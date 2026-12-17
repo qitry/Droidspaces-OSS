@@ -90,9 +90,12 @@ class TerminalView @JvmOverloads constructor(
 
     init {
         holder.addCallback(this)
+        holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
         isFocusable = true
         isFocusableInTouchMode = true
         keepScreenOn = true
+        TerminalFonts.ensureLogFile(context)
+        TerminalLog.line(context, "TerminalView init ${width}x${height}")
 
         scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -231,6 +234,8 @@ class TerminalView @JvmOverloads constructor(
         var attachedId = -1L
         var attachedW = 0
         var attachedH = 0
+        var renderFailures = 0
+        var loggedRender = false
         while (renderRunning) {
             var doAttach: Surface? = null
             var doAttachW = 0
@@ -257,6 +262,7 @@ class TerminalView @JvmOverloads constructor(
             }
 
             if (doDetach) {
+                TerminalLog.line(context, "detach session=$attachedId reason=surfaceDestroyed")
                 if (attachedId >= 0) TerminalNative.nativeDetachSurface(attachedId)
                 attached = null
                 attachedId = -1L
@@ -269,6 +275,7 @@ class TerminalView @JvmOverloads constructor(
                     TerminalNative.nativeDetachSurface(attachedId)
                 }
                 val ok = TerminalNative.nativeAttachSurface(id, doAttach, doAttachW, doAttachH)
+                TerminalLog.line(context, "attach session=$id ${doAttachW}x${doAttachH} ok=$ok")
                 if (ok) {
                     attached = doAttach
                     attachedId = id
@@ -277,6 +284,8 @@ class TerminalView @JvmOverloads constructor(
                     attachedH = doAttachH
                     lastGen = 0
                     lastBlink = false
+                    renderFailures = 0
+                    loggedRender = false
                     updateSessionGeometry()
                     if (doAttachW != pendingWidth || doAttachH != pendingHeight) {
                         // Size changed while attaching; reattach on the next tick.
@@ -285,8 +294,23 @@ class TerminalView @JvmOverloads constructor(
                             changed.signalAll()
                         }
                     }
+                } else {
+                    // Keep the pending surface so the next pass retries attach
+                    // instead of going dark forever.
+                    lock.withLock {
+                        if (pendingSurface == null && attachedSurface == null) {
+                            pendingSurface = doAttach
+                            pendingWidth = doAttachW
+                            pendingHeight = doAttachH
+                        }
+                        changed.signalAll()
+                    }
+                    lock.withLock {
+                        if (renderRunning) changed.awaitNanos(200_000_000L)
+                    }
                 }
             } else if (attached != null && id >= 0 && attachedId != id) {
+                TerminalLog.line(context, "session switched $attachedId -> $id, reattach")
                 TerminalNative.nativeDetachSurface(attachedId)
                 attached = null
                 attachedId = -1L
@@ -313,11 +337,26 @@ class TerminalView @JvmOverloads constructor(
                     if (rendered) {
                         lastGen = gen
                         lastBlink = blinkOn
+                        renderFailures = 0
+                        if (!loggedRender) {
+                            TerminalLog.line(
+                                context,
+                                "render ok session=$id gen=$gen ${attachedW}x${attachedH}"
+                            )
+                            loggedRender = true
+                        }
                     } else {
+                        renderFailures++
+                        if (renderFailures == 1 || renderFailures % 120 == 0) {
+                            TerminalLog.line(
+                                context,
+                                "render not ready session=$id gen=$gen blink=$blinkOn force=$force failures=$renderFailures"
+                            )
+                        }
                         // Surface not ready yet (timeout, occluded, lost): retry shortly.
                         lock.withLock {
                             forceRedraw = true
-                            changed.awaitNanos(16_000_000L)
+                            changed.awaitNanos(if (renderFailures > 3) 50_000_000L else 16_000_000L)
                         }
                     }
                 }

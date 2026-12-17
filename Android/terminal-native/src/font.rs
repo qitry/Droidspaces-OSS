@@ -271,7 +271,18 @@ impl FontEngine {
             }
         }
 
-        let regular_id = regular_id.or(bold_id).or(italic_id).or(bold_italic_id);
+        let explicit_id = regular_id.or(bold_id).or(italic_id).or(bold_italic_id);
+        let regular_id = explicit_id.or_else(|| {
+            let fallback = db
+                .faces()
+                .find(|face| face.monospaced)
+                .or_else(|| db.faces().next())
+                .map(|face| face.id);
+            if fallback.is_some() {
+                crate::log::warn("configured fonts missing, falling back to a system font");
+            }
+            fallback
+        });
         let Some(regular_id) = regular_id else {
             return Err("no usable font loaded".to_string());
         };

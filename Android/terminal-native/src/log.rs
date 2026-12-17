@@ -1,6 +1,10 @@
+use std::io::Write;
 use std::sync::Once;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 static INIT: Once = Once::new();
+static LOG_FILE: parking_lot::Mutex<Option<std::fs::File>> = parking_lot::Mutex::new(None);
+const MAX_LOG_BYTES: u64 = 512 * 1024;
 
 #[cfg(target_os = "android")]
 mod android {
@@ -39,8 +43,53 @@ mod android {
     }
 }
 
+pub fn set_log_file(path: &str) {
+    let mut guard = LOG_FILE.lock();
+    if path.is_empty() {
+        *guard = None;
+        return;
+    }
+    let meta = std::fs::metadata(path);
+    let should_truncate = meta.map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false);
+    let result = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(should_truncate)
+        .append(!should_truncate)
+        .open(path);
+    match result {
+        Ok(mut file) => {
+            let _ = writeln!(file, "--- terminal log started ---");
+            *guard = Some(file);
+        }
+        Err(e) => {
+            *guard = None;
+            android::write(6, "DroidTerm", &format!("open log file failed: {e}"));
+        }
+    }
+}
+
+fn level_name(prio: i32) -> &'static str {
+    match prio {
+        6 => "E",
+        5 => "W",
+        4 => "I",
+        3 => "D",
+        _ => "V",
+    }
+}
+
 pub fn log_raw(prio: i32, tag: &str, msg: &str) {
     android::write(prio, tag, msg);
+    let mut guard = LOG_FILE.lock();
+    if let Some(file) = guard.as_mut() {
+        let secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let _ = writeln!(file, "{secs:.3} {} {tag}: {msg}", level_name(prio));
+        let _ = file.flush();
+    }
 }
 
 struct Logger;
@@ -78,6 +127,10 @@ pub fn init() {
 
 pub fn info(msg: &str) {
     log_raw(4, "DroidTerm", msg);
+}
+
+pub fn warn(msg: &str) {
+    log_raw(5, "DroidTerm", msg);
 }
 
 pub fn error(msg: &str) {

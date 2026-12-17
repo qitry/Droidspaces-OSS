@@ -9,9 +9,6 @@ import android.content.res.Configuration
 import android.os.IBinder
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,7 +45,6 @@ import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysConstants
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysInfo
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysListener
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysView
-import com.droidspaces.app.util.AnimationUtils
 import com.droidspaces.app.util.ContainerOSInfoManager
 import com.droidspaces.app.util.ContainerUsersManager
 import com.droidspaces.app.util.FontInfo
@@ -413,13 +409,12 @@ fun ContainerTerminalScreen(
             if (binder == null || tabs.isEmpty()) {
                 FullScreenLoading(size = LoadingSize.Medium)
             } else {
-                tabs.forEach { tab ->
+                (tabs.firstOrNull { it.id == activeTabId } ?: tabs.lastOrNull())?.let { tab ->
                     key(tab.id) {
                         TerminalTabView(
                             tab = tab,
                             binder = binder!!,
                             containerName = containerName,
-                            isVisible = tab.id == activeTabId,
                             activity = activity,
                             onSessionFinished = { closeTab(tab) },
                             modifier = Modifier.fillMaxSize()
@@ -436,7 +431,6 @@ private fun TerminalTabView(
     tab: TerminalTab,
     binder: TerminalSessionService.SessionBinder,
     containerName: String,
-    isVisible: Boolean,
     activity: Activity?,
     onSessionFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -466,128 +460,119 @@ private fun TerminalTabView(
     val terminalBackground = if (terminalDarkTheme) Color.Black.toArgb() else MaterialTheme.colorScheme.surface.toArgb()
     val virtualKeysBackground = if (terminalDarkTheme) Color(0xFF1A1A1E) else MaterialTheme.colorScheme.surfaceContainerHighest
 
-    AnimatedVisibility(
-        visible = isVisible,
-        enter = fadeIn(animationSpec = AnimationUtils.fastSpec()),
-        exit = fadeOut(animationSpec = AnimationUtils.fastSpec()),
-        modifier = modifier
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    // SurfaceView is composed separately from the window, so it must not sit
+    // under an AnimatedVisibility graphics layer or Compose draws over it.
+    Column(modifier = modifier.fillMaxSize()) {
 
-            // The button rides inside the terminal's own Box, which is what keeps
-            // it clear of the virtual keys row without hardcoding its height.
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                AndroidView(
-                    factory = { ctx ->
-                        TerminalView(ctx, null).apply {
-                            TerminalScreenState.terminalView = WeakReference(this)
-                            setTextSize(fontSizePx)
-                            keepScreenOn = true
-                            isFocusableInTouchMode = true
-                            setBackgroundColor(virtualKeysBackground.toArgb())
-
-                            if (activity != null) {
-                                val client = TerminalBackEnd(
-                                    terminal = this,
-                                    activity = activity,
-                                    initialFontSizePx = fontSizePx,
-                                    onSessionFinished = onSessionFinished,
-                                    onFontSizeChanged = { newSize ->
-                                        TerminalSessionService.globalSessionList[tab.id]?.let { info ->
-                                            TerminalSessionService.globalSessionList[tab.id] = info.copy(fontSizePx = newSize)
-                                        }
-                                    },
-                                )
-                                val session: TerminalSession =
-                                    binder.getSession(tab.id) ?: binder.createSession(
-                                        containerName = containerName,
-                                        client = client,
-                                        containerUser = tab.user,
-                                        sessionId = tab.id,
-                                        dark = terminalDarkTheme,
-                                        fg = terminalForeground,
-                                        bg = terminalBackground,
-                                        cursor = terminalForeground,
-                                    )
-                                session.updateTerminalSessionClient(client)
-                                TerminalNative.nativeSetTheme(
-                                    session.id,
-                                    terminalDarkTheme,
-                                    terminalForeground,
-                                    terminalBackground,
-                                    terminalForeground,
-                                )
-                                attachSession(session)
-                                setTerminalViewClient(client)
-                                TerminalScreenState.currentSession = session
-                                post {
-                                    requestFocus()
-                                    currentSession()?.let {
-                                        TerminalNative.nativeSetTheme(
-                                            it.id,
-                                            terminalDarkTheme,
-                                            terminalForeground,
-                                            terminalBackground,
-                                            terminalForeground,
-                                        )
-                                    }
-                                    client.activate12KeyInputMethodIfNeeded()
-                                }
-                            }
-                        }
-                    },
-                    update = { tv ->
-                        if (isVisible) {
-                            tv.setTextSize(fontSizePx)
-                            tv.onScreenUpdated()
-                            TerminalScreenState.terminalView = WeakReference(tv)
-                            tv.currentSession()?.let { session ->
-                                TerminalNative.nativeSetTheme(
-                                    session.id,
-                                    terminalDarkTheme,
-                                    terminalForeground,
-                                    terminalBackground,
-                                    terminalForeground,
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
+        // The button rides inside the terminal's own Box, which is what keeps
+        // it clear of the virtual keys row without hardcoding its height.
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             AndroidView(
                 factory = { ctx ->
-                    VirtualKeysView(ctx, null).apply {
-                        TerminalScreenState.virtualKeysView = WeakReference(this)
-                        binder.getSession(tab.id)?.let { virtualKeysViewClient = VirtualKeysListener(it) }
-                        buttonTextColor = terminalForeground
-                        try {
-                            val aliases = VirtualKeysConstants.CONTROL_CHARS_ALIASES
-                            val display = VirtualKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY
-                            reload(VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT, display, aliases))
-                            setAlternateKeysInfo(
-                                VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT_SECONDARY, display, aliases)
+                    TerminalView(ctx, null).apply {
+                        TerminalScreenState.terminalView = WeakReference(this)
+                        setTextSize(fontSizePx)
+                        keepScreenOn = true
+                        isFocusableInTouchMode = true
+                        setBackgroundColor(virtualKeysBackground.toArgb())
+
+                        if (activity != null) {
+                            val client = TerminalBackEnd(
+                                terminal = this,
+                                activity = activity,
+                                initialFontSizePx = fontSizePx,
+                                onSessionFinished = onSessionFinished,
+                                onFontSizeChanged = { newSize ->
+                                    TerminalSessionService.globalSessionList[tab.id]?.let { info ->
+                                        TerminalSessionService.globalSessionList[tab.id] = info.copy(fontSizePx = newSize)
+                                    }
+                                },
                             )
-                        } catch (e: Exception) {
-                            e.printStackTrace()
+                            val session: TerminalSession =
+                                binder.getSession(tab.id) ?: binder.createSession(
+                                    containerName = containerName,
+                                    client = client,
+                                    containerUser = tab.user,
+                                    sessionId = tab.id,
+                                    dark = terminalDarkTheme,
+                                    fg = terminalForeground,
+                                    bg = terminalBackground,
+                                    cursor = terminalForeground,
+                                )
+                            session.updateTerminalSessionClient(client)
+                            TerminalNative.nativeSetTheme(
+                                session.id,
+                                terminalDarkTheme,
+                                terminalForeground,
+                                terminalBackground,
+                                terminalForeground,
+                            )
+                            attachSession(session)
+                            setTerminalViewClient(client)
+                            TerminalScreenState.currentSession = session
+                            post {
+                                requestFocus()
+                                currentSession()?.let {
+                                    TerminalNative.nativeSetTheme(
+                                        it.id,
+                                        terminalDarkTheme,
+                                        terminalForeground,
+                                        terminalBackground,
+                                        terminalForeground,
+                                    )
+                                }
+                                client.activate12KeyInputMethodIfNeeded()
+                            }
                         }
                     }
                 },
-                update = { vkv ->
-                    if (isVisible) {
-                        TerminalScreenState.virtualKeysView = WeakReference(vkv)
-                        vkv.buttonTextColor = terminalForeground
-                        binder.getSession(tab.id)?.let { vkv.virtualKeysViewClient = VirtualKeysListener(it) }
+                update = { tv ->
+                    tv.setTextSize(fontSizePx)
+                    tv.onScreenUpdated()
+                    TerminalScreenState.terminalView = WeakReference(tv)
+                    tv.currentSession()?.let { session ->
+                        TerminalNative.nativeSetTheme(
+                            session.id,
+                            terminalDarkTheme,
+                            terminalForeground,
+                            terminalBackground,
+                            terminalForeground,
+                        )
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(virtualKeysBackground)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    .height(extraKeysHeight)
+                modifier = Modifier.fillMaxSize()
             )
         }
+
+        AndroidView(
+            factory = { ctx ->
+                VirtualKeysView(ctx, null).apply {
+                    TerminalScreenState.virtualKeysView = WeakReference(this)
+                    binder.getSession(tab.id)?.let { virtualKeysViewClient = VirtualKeysListener(it) }
+                    buttonTextColor = terminalForeground
+                    try {
+                        val aliases = VirtualKeysConstants.CONTROL_CHARS_ALIASES
+                        val display = VirtualKeysConstants.EXTRA_KEY_DISPLAY_MAPS.DEFAULT_CHAR_DISPLAY
+                        reload(VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT, display, aliases))
+                        setAlternateKeysInfo(
+                            VirtualKeysInfo(VIRTUAL_KEYS_LAYOUT_SECONDARY, display, aliases)
+                        )
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+            },
+            update = { vkv ->
+                TerminalScreenState.virtualKeysView = WeakReference(vkv)
+                vkv.buttonTextColor = terminalForeground
+                binder.getSession(tab.id)?.let { vkv.virtualKeysViewClient = VirtualKeysListener(it) }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(virtualKeysBackground)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .height(extraKeysHeight)
+        )
     }
 }
 

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use jni::errors::ThrowRuntimeExAndDefault;
+use jni::errors::LogErrorAndDefault;
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong, jstring};
 use jni::EnvUnowned;
@@ -87,7 +87,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
             let (w, h) = crate::font::measure_cell(font_size);
             Ok(((w.to_bits() as u64) << 32 | h.to_bits() as u64) as jlong)
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -142,7 +142,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
                 }
             }
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -402,7 +402,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
                 None => Ok(std::ptr::null_mut()),
             }
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -446,7 +446,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
                 height.max(1) as u32,
             ))
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -460,7 +460,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_TerminalNative_nativeRenderFrame(
-    _unowned: EnvUnowned,
+    mut unowned: EnvUnowned,
     _class: JClass,
     id: jlong,
     width: jint,
@@ -468,17 +468,21 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
     blink_on: jboolean,
     force: jboolean,
 ) -> jboolean {
-    let Some(session) = get_session(id as u64) else {
-        return false;
-    };
-    render::render_frame(
-        &session,
-        id as u64,
-        width.max(1) as u32,
-        height.max(1) as u32,
-        blink_on,
-        force,
-    )
+    unowned
+        .with_env(|_env| -> jni::errors::Result<jboolean> {
+            let Some(session) = get_session(id as u64) else {
+                return Ok(false);
+            };
+            Ok(render::render_frame(
+                &session,
+                id as u64,
+                width.max(1) as u32,
+                height.max(1) as u32,
+                blink_on,
+                force,
+            ))
+        })
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -544,7 +548,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
             let s = env.new_string(title)?;
             Ok(JObject::from(s).into_raw() as jstring)
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -565,7 +569,7 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
                 None => Ok(std::ptr::null_mut()),
             }
         })
-        .resolve::<ThrowRuntimeExAndDefault>()
+        .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -637,6 +641,21 @@ pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_Termina
         Some(session) => session.shared.alt_screen.load(Ordering::Relaxed),
         None => false,
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_droidspaces_app_ui_terminal_nativebridge_TerminalNative_nativeSetLogFile(
+    mut unowned: EnvUnowned,
+    _class: JClass,
+    path: JString,
+) {
+    let _ = unowned.with_env(|env| -> jni::errors::Result<()> {
+        crate::init();
+        let path = read_string(env, &path);
+        crate::log::set_log_file(&path);
+        crate::log::info(&format!("log file set: {path}"));
+        Ok(())
+    });
 }
 
 #[allow(dead_code)]

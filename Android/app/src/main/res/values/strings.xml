@@ -97,6 +97,12 @@
     <string name="terminal_font_import">Import a custom font</string>
     <string name="terminal_font_import_error">Not a valid font file: %1$s</string>
     <string name="terminal_font_delete">Remove font</string>
+    <string name="terminal_section_logs">Diagnostics</string>
+    <string name="terminal_logs_title">Terminal logs</string>
+    <string name="terminal_logs_description">Runtime and renderer logs for the built-in terminal</string>
+    <string name="terminal_logs_empty">No terminal logs yet. Open a terminal tab first.</string>
+    <string name="terminal_logs_copy">Copy</string>
+    <string name="terminal_logs_clear">Clear</string>
     <string name="terminal_confirm_close">Confirm Before Closing</string>
     <string name="terminal_confirm_close_description">Ask for confirmation when closing a terminal tab</string>
     <string name="terminal_tap_keyboard">Open Keyboard On Tap</string>

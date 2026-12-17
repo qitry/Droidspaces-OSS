@@ -1053,7 +1053,7 @@ fn publish_frame(state: &mut VtState, shared: &Shared) {
     let published = frame.clone();
     *shared.frame.lock() = Some(Arc::new(published));
     shared.frame_gen.fetch_add(1, Ordering::SeqCst);
-    shared.wake.notify();
+    shared.raise(EV_TEXT);
 }
 
 pub fn shared_events(shared: &Shared, timeout_ms: u64) -> u32 {

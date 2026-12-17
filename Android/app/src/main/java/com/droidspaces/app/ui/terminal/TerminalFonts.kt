@@ -8,6 +8,8 @@ import java.io.File
 object TerminalFonts {
     @Volatile
     private var lastKey: String? = null
+    @Volatile
+    private var logFileConfigured: Boolean = false
 
     fun ensureConfigured(context: Context, customFontPath: String?) {
         val custom = customFontPath?.takeIf { it.isNotEmpty() } ?: ""
@@ -24,6 +26,19 @@ object TerminalFonts {
         TerminalNative.nativeInit()
         TerminalNative.nativeConfigureFonts(regular, bold, italic, boldItalic, custom)
         lastKey = key
+    }
+
+    fun logFile(context: Context): File = File(context.filesDir, "logs/terminal.log")
+
+    fun ensureLogFile(context: Context): File {
+        val file = logFile(context)
+        if (!logFileConfigured) {
+            file.parentFile?.mkdirs()
+            TerminalNative.nativeInit()
+            TerminalNative.nativeSetLogFile(file.absolutePath)
+            logFileConfigured = true
+        }
+        return file
     }
 
     private fun extract(context: Context, resId: Int, out: File): String {

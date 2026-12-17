@@ -44,6 +44,9 @@ import com.droidspaces.app.ui.component.DialogFooterRow
 import com.droidspaces.app.ui.component.SectionHeader
 import com.droidspaces.app.ui.component.AccentColorPicker
 import com.droidspaces.app.ui.component.BugReportDialog
+import com.droidspaces.app.ui.component.TerminalLogsDialog
+import com.droidspaces.app.ui.terminal.TerminalLog
+import com.droidspaces.app.ui.terminal.TerminalFonts
 import com.droidspaces.app.ui.component.GroupDivider
 import com.droidspaces.app.ui.component.GroupHeader
 import com.droidspaces.app.ui.component.NavRow
@@ -105,6 +108,7 @@ fun SettingsScreen(
 
     // Bug Report dialog state
     var showBugReportDialog by remember { mutableStateOf(false) }
+    var showTerminalLogsDialog by remember { mutableStateOf(false) }
 
     // Language picker state
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -368,6 +372,14 @@ fun SettingsScreen(
                     onClick = { showBugReportDialog = true },
                     chevron = false
                 )
+                GroupDivider()
+                NavRow(
+                    icon = Icons.Default.Terminal,
+                    title = context.getString(R.string.terminal_logs_title),
+                    summary = context.getString(R.string.terminal_logs_description),
+                    onClick = { showTerminalLogsDialog = true },
+                    chevron = false
+                )
             }
 
             // Experimental Section, only for a 32-bit userspace on a 64-bit kernel
@@ -417,6 +429,17 @@ fun SettingsScreen(
     // Bug Report Dialog
     if (showBugReportDialog) {
         BugReportDialog(onDismiss = { showBugReportDialog = false })
+    }
+
+    if (showTerminalLogsDialog) {
+        TerminalLogsDialog(
+            readLogs = { TerminalLog.read(context) },
+            clearLogs = {
+                TerminalLog.clear(context)
+                TerminalFonts.ensureLogFile(context)
+            },
+            onDismiss = { showTerminalLogsDialog = false }
+        )
     }
 
     // Language Picker Dialog
