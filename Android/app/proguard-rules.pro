@@ -8,8 +8,3 @@
     public static *** v(...);
     public static *** i(...);
 }
-
-# JNI entry points are resolved by their Java symbol names.
--keep class com.droidspaces.app.ui.terminal.nativebridge.TerminalNative {
-    *;
-}
