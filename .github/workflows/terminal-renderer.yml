@@ -1,0 +1,85 @@
+name: Terminal rendering
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/terminal-renderer.yml'
+      - 'Android/app/src/**/com/termux/view/**'
+      - 'Android/app/src/main/res/font/**'
+      - 'Android/app/src/main/java/com/droidspaces/app/ui/screen/ContainerTerminalScreen.kt'
+      - 'Android/app/src/main/java/com/droidspaces/app/ui/terminal/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    env:
+      ANDROID_HOME: /opt/android-sdk
+      GRADLE_USER_HOME: /github/home/.gradle
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /github/home/.gradle/caches
+            /github/home/.gradle/wrapper
+          key: gradle-terminal-${{ hashFiles('Android/**/*.gradle*', 'Android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - name: Prepare the APK toolchains
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          sh scripts/debian-musl-cross.sh
+          apt-get install -y --no-install-recommends openjdk-21-jdk-headless sdkmanager
+          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Test the grid and build test APKs
+        working-directory: Android
+        run: ./gradlew :app:testDebugUnitTest --tests 'com.termux.view.*' :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terminal-test-apks
+          path: Android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  pixels:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: terminal-test-apks
+      - name: Enable KVM for the runner
+        run: sudo -n chown "$USER" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb install -t debug/app-debug.apk
+            adb install -t androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w com.droidspaces.app.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
+            adb exec-out run-as com.droidspaces.app cat cache/terminal.png > terminal.png
+            if [ ${{ matrix.api }} -ge 29 ]; then adb exec-out run-as com.droidspaces.app cat cache/recording.txt | tee recording.txt; fi
+            grep -E '^OK \([1-9][0-9]* tests?\)' results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-api-${{ matrix.api }}
+          path: |
+            terminal.png
+            recording.txt
+            results.txt

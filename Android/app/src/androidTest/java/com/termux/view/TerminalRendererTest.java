@@ -1,0 +1,141 @@
+package com.termux.view;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.RenderNode;
+import android.graphics.Typeface;
+import android.os.Build;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.droidspaces.app.R;
+import com.droidspaces.app.ui.terminal.NoOpTerminalSessionClient;
+import com.termux.terminal.TerminalEmulator;
+import com.termux.terminal.TerminalOutput;
+import com.termux.terminal.TextStyle;
+
+import org.junit.Test;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+public final class TerminalRendererTest {
+    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final Typeface font = context.getResources().getFont(R.font.jetbrains_mono);
+    private final TerminalOutput output = new TerminalOutput() {
+        @Override public void write(byte[] data, int offset, int count) {}
+        @Override public void titleChanged(String oldTitle, String newTitle) {}
+        @Override public void onCopyTextToClipboard(String text) {}
+        @Override public void onPasteTextFromClipboard() {}
+        @Override public void onBell() {}
+        @Override public void onColorsChanged() {}
+    };
+
+    private TerminalEmulator screen(TerminalRenderer renderer, int columns, int rows, String text) {
+        TerminalEmulator emulator = new TerminalEmulator(output, columns, rows, renderer.mFontWidth,
+            renderer.mFontLineSpacing, 2000, NoOpTerminalSessionClient.INSTANCE);
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        emulator.append(bytes, bytes.length);
+        return emulator;
+    }
+
+    private Bitmap render(TerminalRenderer renderer, TerminalEmulator emulator) {
+        Bitmap image = Bitmap.createBitmap(renderer.mFontWidth * emulator.mColumns,
+            renderer.mFontLineSpacing * emulator.mRows, Bitmap.Config.ARGB_8888);
+        renderer.render(emulator, new Canvas(image), 0, -1, -1, -1, -1);
+        return image;
+    }
+
+    @Test public void mixedTextEndsExactlyAtTheNextColumn() {
+        for (int size : new int[]{12, 23, 36, 53}) {
+            TerminalRenderer renderer = new TerminalRenderer(context, size, font);
+            int w = renderer.mFontWidth, h = renderer.mFontLineSpacing;
+            for (String cluster : new String[]{"e\u0301", "\u4e2d", "\uf120", "\udb80\udc04",
+                    "\ud83d\ude03", "\ud83d\udc69\u200d\ud83d\udcbb", "1\ufe0f\u20e3"}) {
+                TerminalEmulator emulator = screen(renderer, 24, 4, cluster + "\033[48;2;16;32;48m \033[0m");
+                Bitmap image = render(renderer, emulator);
+                int marker = (emulator.getCursorCol() - 1) * w;
+                int bg = emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND];
+                int ink = 0;
+                for (int y = 0; y < h; y++) {
+                    for (int x = 0; x < marker; x++) if (image.getPixel(x, y) != bg) ink++;
+                    for (int x = marker; x < marker + w; x++) assertEquals(cluster, 0xff102030, image.getPixel(x, y));
+                    assertEquals(emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR], image.getPixel(marker + w, y));
+                }
+                assertTrue("Empty glyph: " + cluster, ink > 0);
+            }
+        }
+    }
+
+    @Test public void terminalPreview() throws Exception {
+        TerminalRenderer renderer = new TerminalRenderer(context, 30, font);
+        String prompt = "\033[48;2;125;218;174;30m \uf120 debian \033[38;2;125;218;174;48;2;54;82;122m\ue0b0"
+            + "\033[97m \uf07c ~/src \033[38;2;54;82;122;48;2;82;68;116m\ue0b0\033[97m \ue0a0 main "
+            + "\033[0;38;2;82;68;116m\ue0b0\033[0m ";
+        TerminalEmulator emulator = screen(renderer, 57, 12,
+            "\r\n " + prompt + "git status -sb\r\n\r\n"
+            + "  \033[1;36m## main\033[0m...origin/main\r\n"
+            + "  \033[32mM\033[0m  \ue738 TerminalRenderer.java\r\n"
+            + "  \033[32mM\033[0m  \uf031 symbols_nerd_font_mono.ttf\r\n\r\n"
+            + "  \u250c\u2500\u252c\u2500\u2510  \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588  \u2591\u2592\u2593\u2588  \ue0b6\u2588\ue0b4  \uf013  \uf121  \uf418  \uf0e7  \uf17c  \udb80\udc04\r\n"
+            + "  \u2514\u2500\u2534\u2500\u2518  \u7ec8\u7aef\u6e32\u67d3  cafe\u0301  \ud83d\ude03 \ud83d\udc69\u200d\ud83d\udcbb \ud83c\uddfa\ud83c\uddf8 \u2764\ufe0f  \033[1mBold\033[0;3m Italic\033[0m\r\n\r\n " + prompt);
+        emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff151921;
+        Bitmap image = render(renderer, emulator);
+        try (FileOutputStream out = new FileOutputStream(new File(context.getCacheDir(), "terminal.png"))) {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, out));
+        }
+    }
+
+    @Test public void selectionAndPaletteAreLive() {
+        TerminalRenderer renderer = new TerminalRenderer(context, 20, font);
+        TerminalEmulator emulator = screen(renderer, 12, 4, "    ");
+        int[] colors = emulator.mColors.mCurrentColors;
+        colors[TextStyle.COLOR_INDEX_FOREGROUND] = Color.CYAN;
+        colors[TextStyle.COLOR_INDEX_BACKGROUND] = Color.BLACK;
+        Bitmap image = render(renderer, emulator);
+        int w = renderer.mFontWidth;
+        renderer.render(emulator, new Canvas(image), 0, 0, 0, 1, 2);
+        for (int x = 0; x < 4 * w; x++) {
+            assertEquals(x >= w && x < 3 * w ? Color.CYAN : Color.BLACK, image.getPixel(x, 0));
+        }
+    }
+
+    @Test public void recordHardwareRows() throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return;
+        TerminalRenderer renderer = new TerminalRenderer(context, 18, font);
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 32; i++) {
+            if (i > 0) lines.append("\r\n");
+            lines.append("\033[36m\uf07c\033[0m src/terminal/\u7ec8\u7aef \ue0b0 \u2500\u2500\u2500  ").append(i);
+        }
+        TerminalEmulator emulator = screen(renderer, 80, 32, lines.toString());
+        RenderNode root = new RenderNode("terminal test");
+        root.setPosition(0, 0, 80 * renderer.mFontWidth, 32 * renderer.mFontLineSpacing);
+        long[] changed = new long[50], reused = new long[50];
+        for (int i = -10; i < changed.length; i++) {
+            for (int pass = 0; pass < 2; pass++) {
+                // A palette change invalidates every row. Moving the selection changes only one.
+                if (pass == 0) emulator.mColors.mCurrentColors[6] ^= 0x000001;
+                long start = System.nanoTime();
+                Canvas canvas = root.beginRecording();
+                renderer.render(emulator, canvas, 0, 0, 0, pass, pass);
+                root.endRecording();
+                if (i >= 0) (pass == 0 ? changed : reused)[i] = System.nanoTime() - start;
+            }
+        }
+        assertTrue(root.hasDisplayList());
+        Arrays.sort(changed);
+        Arrays.sort(reused);
+        try (FileOutputStream out = new FileOutputStream(new File(context.getCacheDir(), "recording.txt"))) {
+            String result = "Median CPU recording, 80x32, 50 samples: full=" + changed[25] + "ns one-row=" + reused[25] + "ns\n";
+            out.write(result.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+}

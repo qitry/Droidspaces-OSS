@@ -1,0 +1,13 @@
+Termux terminal-view, v0.118.3 (5b657c6adf4304e5198951ce815fe0205dcac29c)
+https://github.com/termux/termux-app/tree/v0.118.3/terminal-view
+
+TerminalView, TerminalViewClient, GestureAndScaleRecognizer, textselection
+and the selection handle drawables are from the Termux contributors.
+Modified in Droidspaces for font handling, grid coordinates, application
+resources and a replacement Canvas renderer.
+
+Termux is licensed under GNU GPL version 3 only (see project LICENSE).
+Portions derived from Jack Palevich's Terminal Emulator for Android are
+licensed under the Apache License, Version 2.0.
+https://github.com/termux/termux-app/blob/v0.118.3/LICENSE.md
+https://www.apache.org/licenses/LICENSE-2.0

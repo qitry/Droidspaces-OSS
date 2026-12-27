@@ -43,6 +43,7 @@ android {
         applicationId = "com.droidspaces.app"
         minSdk = 26
         targetSdk = 34
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = dsVersionCodeVal
         versionName = dsVersionName
         buildConfigField("String", "GIT_REV", "\"$gitRev\"")
@@ -231,10 +232,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
 
-    // Terminal emulator (ported from LXC-Manager / termux-app)
-    // 0.118.3 consumes unsupported CSI private-parameter sequences (ESC [ = / ESC [ <)
-    // instead of leaking them to the screen — fish 4.x probes with ESC[=5u.
-    implementation("com.github.termux.termux-app:terminal-view:0.118.3")
+    // Keep in sync with the view sources in com/termux/view.
     implementation("com.github.termux.termux-app:terminal-emulator:0.118.3")
 
     // Debug
@@ -242,4 +240,5 @@ dependencies {
 
     // RootExecTest runs on the build machine, its sh standing in for su
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

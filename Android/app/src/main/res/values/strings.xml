@@ -75,6 +75,7 @@
     <string name="kernel_requirements_nongki">non-GKI Kernel Requirements (&lt;=4.19)</string>
     <string name="kernel_requirements_gki">GKI Kernel Requirements (&gt;=5.4)</string>
     <string name="copy">Copy</string>
+    <string name="text_selection_more">More\u2026</string>
     <string name="guide">Guide</string>
     <string name="appearance_section">Appearance</string>
     <string name="language">Language</string>

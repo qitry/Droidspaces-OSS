@@ -48,7 +48,7 @@ class TerminalBackEnd(
     }
 
     override fun onBell(session: TerminalSession) {}
-    override fun onColorsChanged(session: TerminalSession) {}
+    override fun onColorsChanged(session: TerminalSession) { terminal.invalidate() }
     override fun onTerminalCursorStateChange(state: Boolean) {}
     override fun getTerminalCursorStyle(): Int = TerminalEmulator.DEFAULT_TERMINAL_CURSOR_STYLE
 
