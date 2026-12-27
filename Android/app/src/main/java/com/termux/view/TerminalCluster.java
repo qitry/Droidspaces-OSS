@@ -50,6 +50,19 @@ public final class TerminalCluster {
         return cells;
     }
 
+    /** Both endpoints in TerminalBuffer.getSelectedText are inclusive. */
+    public static int selectionEdge(char[] text, int limit, int target, boolean right) {
+        int column = 0;
+        for (int i = 0; i < limit;) {
+            int next = end(text, i, limit);
+            int width = columns(text, i, next);
+            if (column + width > target) return right ? column + width - 1 : column;
+            column += width;
+            i = next;
+        }
+        return Math.max(0, column - 1);
+    }
+
     public static boolean isEmoji(char[] text, int start, int end) {
         if (start >= end) return false;
         int base = Character.codePointAt(text, start, end);

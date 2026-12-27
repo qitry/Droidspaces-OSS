@@ -13,16 +13,18 @@ import java.util.Arrays;
 @RequiresApi(29)
 final class TerminalRowCache {
     private final Row[] rows;
-    private final int columns;
+    private final int columns, width, height;
+    private int first;
     private int[] colors;
     private boolean reversed;
 
     TerminalRowCache(int count, int columns, int cellWidth, int height) {
         this.columns = columns;
+        this.width = columns * cellWidth;
+        this.height = height;
         rows = new Row[count];
         for (int i = 0; i < count; i++) {
             rows[i] = new Row(columns);
-            rows[i].node.setPosition(0, i * height, columns * cellWidth, (i + 1) * height);
         }
     }
 
@@ -30,7 +32,10 @@ final class TerminalRowCache {
         return rows.length == count && this.columns == columns;
     }
 
-    void beginFrame(int[] palette, boolean reverse) {
+    void beginFrame(int[] palette, boolean reverse, int topLine) {
+        // Follow the buffer's ring on scroll. A wrap can miss the cache but still
+        // compares the complete row before reuse, as do edits and buffer switches.
+        first = topLine % rows.length;
         if (reverse != reversed || !Arrays.equals(colors, palette)) {
             colors = palette.clone();
             reversed = reverse;
@@ -40,7 +45,11 @@ final class TerminalRowCache {
 
     void draw(Canvas canvas, TerminalRenderer renderer, TerminalRow line, int index,
               int cursor, int shape, int start, int end) {
-        Row row = rows[index];
+        Row row = rows[(first + index) % rows.length];
+        if (row.position != index) {
+            row.node.setPosition(0, index * height, width, (index + 1) * height);
+            row.position = index;
+        }
         if (!row.matches(line, cursor, shape, start, end)) {
             Canvas recording = row.node.beginRecording();
             try {
@@ -64,6 +73,7 @@ final class TerminalRowCache {
         final RenderNode node = new RenderNode("Terminal row");
         final long[] styles;
         char[] text;
+        int position = -1;
         int used, cursor, shape, start, end;
 
         Row(int columns) {

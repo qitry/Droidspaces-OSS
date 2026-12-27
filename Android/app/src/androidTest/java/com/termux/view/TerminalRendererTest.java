@@ -7,8 +7,13 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.HardwareRenderer;
+import android.graphics.PixelFormat;
 import android.graphics.RenderNode;
 import android.graphics.Typeface;
+import android.media.Image;
+import android.media.ImageReader;
 import android.os.Build;
 
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -51,6 +56,54 @@ public final class TerminalRendererTest {
             renderer.mFontLineSpacing * emulator.mRows, Bitmap.Config.ARGB_8888);
         renderer.render(emulator, new Canvas(image), 0, -1, -1, -1, -1);
         return image;
+    }
+
+    @Test public void monoFontGetsNerdSymbolsWithoutOverridingAPatchedFont() {
+        TerminalSymbols symbols = new TerminalSymbols(context);
+        Paint probe = new Paint();
+        for (int cp : new int[]{0xf120, 0xf0004}) {
+            String glyph = new String(Character.toChars(cp));
+            probe.setTypeface(symbols.resolve(cp, Typeface.MONOSPACE));
+            assertTrue(probe.hasGlyph(glyph));
+            assertEquals(font, symbols.resolve(cp, font));
+            assertEquals(Typeface.MONOSPACE, symbols.resolve('a', Typeface.MONOSPACE));
+        }
+    }
+
+    @Test public void hardwareRowsFollowScrollAndInPlaceChanges() {
+        if (Build.VERSION.SDK_INT < 29) return;
+        TerminalRenderer renderer = new TerminalRenderer(context, 23, font);
+        int w = renderer.mFontWidth, h = renderer.mFontLineSpacing;
+        TerminalEmulator emulator = screen(renderer, 16, 4,
+            "\033[41m  \r\n\033[42m  \r\n\033[43m  \r\n\033[44m  \r\n\033[45m  ");
+        RenderNode root = new RenderNode("scroll");
+        root.setPosition(0, 0, 16 * w, 4 * h);
+        try (ImageReader reader = ImageReader.newInstance(16 * w, 4 * h, PixelFormat.RGBA_8888, 2)) {
+            HardwareRenderer gpu = new HardwareRenderer();
+            try {
+                gpu.setSurface(reader.getSurface());
+                gpu.setContentRoot(root);
+                for (int top : new int[]{0, -1, 0}) {
+                    renderer.render(emulator, root.beginRecording(), top, -1, -1, -1, -1);
+                    root.endRecording();
+                    gpu.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+                    try (Image image = reader.acquireNextImage()) {
+                        Image.Plane plane = image.getPlanes()[0];
+                        for (int row = 0; row < 4; row++) {
+                            int offset = (row * h + h / 2) * plane.getRowStride() + w / 2 * plane.getPixelStride();
+                            int expected = emulator.mColors.mCurrentColors[2 + top + row];
+                            for (int channel = 0; channel < 3; channel++) {
+                                int value = plane.getBuffer().get(offset + channel) & 255;
+                                assertEquals((expected >> (16 - channel * 8)) & 255, value, 1);
+                            }
+                        }
+                    }
+                    if (top == -1) emulator.mColors.mCurrentColors[3] = Color.CYAN;
+                }
+            } finally {
+                gpu.destroy();
+            }
+        }
     }
 
     @Test public void mixedTextEndsExactlyAtTheNextColumn() {

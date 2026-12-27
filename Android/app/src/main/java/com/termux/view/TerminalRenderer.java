@@ -11,6 +11,7 @@ import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalRow;
 import com.termux.terminal.TextStyle;
+import com.termux.terminal.WcWidth;
 
 /** Terminal cells, cursor and selection share the same integer pixel grid. */
 public final class TerminalRenderer {
@@ -22,6 +23,8 @@ public final class TerminalRenderer {
     private final Paint fallback = new Paint();
     private final Paint fill = new Paint(0);
     private final Rect bounds = new Rect();
+    private final int[] glyphKeys = new int[512];
+    private final Rect[] glyphBounds = new Rect[glyphKeys.length];
     private final CellGraphics graphics = new CellGraphics();
     private final TerminalSymbols symbols;
     private TerminalRowCache cache;
@@ -85,7 +88,7 @@ public final class TerminalRenderer {
             if (cache == null || !cache.matches(rows, columns)) {
                 cache = new TerminalRowCache(rows, columns, mFontWidth, mFontLineSpacing);
             }
-            cache.beginFrame(palette, reverse);
+            cache.beginFrame(palette, reverse, screen.externalToInternalRow(topRow));
         }
         for (int index = 0; index < rows; index++) {
             int row = topRow + index;
@@ -187,7 +190,8 @@ public final class TerminalRenderer {
 
     private static boolean simple(char[] text, int i, int limit) {
         // A following combining mark or variation selector must stay with its ASCII base.
-        return text[i] >= ' ' && text[i] <= '~' && (i + 1 == limit || text[i + 1] < 0x300);
+        if (text[i] < ' ' || text[i] > '~') return false;
+        return i + 1 == limit || text[i + 1] < 0x300 || WcWidth.width(Character.codePointAt(text, i + 1, limit)) > 0;
     }
 
     private void drawCluster(Canvas canvas, char[] text, int start, int end, int left, int top,
@@ -201,7 +205,19 @@ public final class TerminalRenderer {
         paint.setTypeface(resolved);
         paint.setColor(color);
         int count = end - start;
-        paint.getTextBounds(text, start, count, bounds);
+        // Repeated single glyphs are common in TUI menus. Never key a sequence by its base.
+        if (count == Character.charCount(cp)) {
+            int key = (cp << 2) | face;
+            int slot = (cp ^ (cp >>> 9) ^ face) & (glyphKeys.length - 1);
+            if (glyphBounds[slot] == null) glyphBounds[slot] = new Rect();
+            if (glyphKeys[slot] != key) {
+                paint.getTextBounds(text, start, count, glyphBounds[slot]);
+                glyphKeys[slot] = key;
+            }
+            bounds.set(glyphBounds[slot]);
+        } else {
+            paint.getTextBounds(text, start, count, bounds);
+        }
         if (bounds.isEmpty()) return;
         // Fit ink rather than the advance: side bearings vary across CJK, custom fonts and icons.
         float scale = Math.min(1f, Math.min((float) (right - left) / bounds.width(),

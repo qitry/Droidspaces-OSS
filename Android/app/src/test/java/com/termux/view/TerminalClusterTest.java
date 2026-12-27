@@ -10,6 +10,16 @@ import com.termux.terminal.WcWidth;
 import org.junit.Test;
 
 public final class TerminalClusterTest {
+    @Test public void selectionSnapsToWholeClustersAndContinuesPastCombiningMarks() {
+        char[] text = "e\u0301\u4e2d\ud83d\udc69\u200d\ud83d\udcbbxy".toCharArray();
+        assertEquals(1, TerminalCluster.selectionEdge(text, text.length, 2, false));
+        assertEquals(2, TerminalCluster.selectionEdge(text, text.length, 1, true));
+        assertEquals(3, TerminalCluster.selectionEdge(text, text.length, 5, false));
+        assertEquals(6, TerminalCluster.selectionEdge(text, text.length, 4, true));
+        assertEquals(7, TerminalCluster.selectionEdge(text, text.length, 7, false));
+        assertEquals(8, TerminalCluster.selectionEdge(text, text.length, 90, true));
+    }
+
     @Test public void combiningMarksStayWithBase() {
         char[] text = "e\u0301x".toCharArray();
         assertEquals(2, TerminalCluster.end(text, 0, text.length));
