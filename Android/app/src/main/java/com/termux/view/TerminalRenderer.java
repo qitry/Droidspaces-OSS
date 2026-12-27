@@ -130,7 +130,7 @@ public final class TerminalRenderer {
                         && line.getStyle(column + width) == style) width++;
                 next = i + width;
             } else {
-                next = TerminalCluster.end(text, i, limit);
+                next = TerminalCluster.end(line, i, column);
                 width = Math.min(columns - column, TerminalCluster.columns(text, i, next));
                 if (width == 0) { i = next; continue; }
             }

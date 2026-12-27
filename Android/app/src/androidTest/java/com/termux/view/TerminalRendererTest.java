@@ -127,6 +127,24 @@ public final class TerminalRendererTest {
         }
     }
 
+    @Test public void concealedEmojiPartsKeepTheirOwnBackground() {
+        TerminalRenderer renderer = new TerminalRenderer(context, 24, font);
+        int w = renderer.mFontWidth, h = renderer.mFontLineSpacing;
+        String conceal = "\033[8;48;2;16;32;48m";
+        TerminalEmulator emulator = screen(renderer, 12, 4,
+            "\ud83c\uddfa" + conceal + "\ud83c\uddf8\033[0m\r\n"
+            + "\ud83d\udc69\u200d" + conceal + "\ud83d\udcbb\033[0m");
+        Bitmap image = render(renderer, emulator);
+        for (int row = 0; row < 2; row++) {
+            int partWidth = (row + 1) * w;
+            for (int y = row * h; y < (row + 1) * h; y++) {
+                for (int x = partWidth; x < 2 * partWidth; x++) {
+                    assertEquals(0xff102030, image.getPixel(x, y));
+                }
+            }
+        }
+    }
+
     @Test public void terminalPreview() throws Exception {
         TerminalRenderer renderer = new TerminalRenderer(context, 30, font);
         String prompt = "\033[48;2;125;218;174;30m \uf120 debian \033[38;2;125;218;174;48;2;54;82;122m\ue0b0"

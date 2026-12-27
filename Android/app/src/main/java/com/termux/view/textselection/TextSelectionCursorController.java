@@ -300,7 +300,7 @@ public class TextSelectionCursorController implements CursorController {
 
     private static int selectionEdge(TerminalBuffer screen, int y, int x, boolean right) {
         TerminalRow line = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(y));
-        return TerminalCluster.selectionEdge(line.mText, line.getSpaceUsed(), x, right);
+        return TerminalCluster.selectionEdge(line, x, right);
     }
 
     public void decrementYTextSelectionCursors(int decrement) {

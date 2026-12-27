@@ -1,5 +1,6 @@
 package com.termux.view;
 
+import com.termux.terminal.TerminalRow;
 import com.termux.terminal.WcWidth;
 
 /** UTF-16 shaping boundaries for a Termux row, independent of the cursor's cell advance. */
@@ -11,29 +12,34 @@ public final class TerminalCluster {
 
     private TerminalCluster() {}
 
-    /** The end of the first cluster within [start, limit), never reading spare row capacity. */
-    public static int end(char[] text, int start, int limit) {
+    /** Shape only cells with matching attributes, including the ANSI conceal flag. */
+    static int end(TerminalRow row, int start, int column) {
+        char[] text = row.mText;
+        int limit = row.getSpaceUsed();
         if (start >= limit) return start;
         int base = Character.codePointAt(text, start, limit);
         int i = start + Character.charCount(base);
         if (i == limit || text[i] < 0x300) return i;
 
-        if (regionalIndicator(base) && regionalIndicator(Character.codePointAt(text, i, limit))) {
-            i += 2;
-        }
+        int nextColumn = column + WcWidth.width(base);
         while (i < limit && text[i] >= 0x300) {
             int cp = Character.codePointAt(text, i, limit);
+            int width = WcWidth.width(cp);
             if (cp == ZWJ) {
                 // A trailing joiner belongs to the base, but must not swallow the next prompt.
                 if (++i == limit || !pictograph(base)) break;
-                int next = Character.codePointAt(text, i, limit);
-                if (!pictograph(next)) break;
-                base = next;
-                i += Character.charCount(next);
-                continue;
+                cp = Character.codePointAt(text, i, limit);
+                if (!pictograph(cp)) break;
+                base = cp;
+                width = WcWidth.width(cp);
+            } else if (width != 0 && !(i == start + 2 && regionalIndicator(base) && regionalIndicator(cp))
+                    && !(modifier(cp) && pictograph(base))
+                    && !(base == 0x1F3F4 && cp >= 0xE0020 && cp <= 0xE007F)) {
+                break;
             }
-            if (WcWidth.width(cp) != 0 && !(modifier(cp) && pictograph(base)) &&
-                !(base == 0x1F3F4 && cp >= 0xE0020 && cp <= 0xE007F)) break;
+            // A wide glyph's continuation cell has no independent style in Termux.
+            if (width > 0 && row.getStyle(nextColumn) != row.getStyle(column)) break;
+            nextColumn += width;
             i += Character.charCount(cp);
         }
         return i;
@@ -51,11 +57,11 @@ public final class TerminalCluster {
     }
 
     /** Both endpoints in TerminalBuffer.getSelectedText are inclusive. */
-    public static int selectionEdge(char[] text, int limit, int target, boolean right) {
+    public static int selectionEdge(TerminalRow row, int target, boolean right) {
         int column = 0;
-        for (int i = 0; i < limit;) {
-            int next = end(text, i, limit);
-            int width = columns(text, i, next);
+        for (int i = 0; i < row.getSpaceUsed();) {
+            int next = end(row, i, column);
+            int width = columns(row.mText, i, next);
             if (column + width > target) return right ? column + width - 1 : column;
             column += width;
             i = next;
