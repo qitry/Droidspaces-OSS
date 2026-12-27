@@ -308,6 +308,7 @@ jobs:
     # The site reads the latest release only when it builds. A release made with
     # GITHUB_TOKEN starts no other workflow, so tell the site from here.
     - name: Rebuild droidspaces.org
+      if: github.event.repository.fork == false
       env:
         GH_TOKEN: ${{ secrets.WEBPAT }}
       run: gh api repos/droidspaces/droidspaces.github.io/dispatches -f event_type=docs-updated

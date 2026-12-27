@@ -12,6 +12,7 @@ TAR=Debian-13-build-Droidspaces-rootfs-x86_64.tar
 docker build \
 	--platform linux/amd64 \
 	--target export \
+	--build-arg DS_REPO \
 	--build-arg "DS_REF=${1:-main}" \
 	--output "type=tar,dest=$TAR" \
 	-f container/Debian-13-build.Dockerfile \

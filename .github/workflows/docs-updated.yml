@@ -9,6 +9,7 @@ on:
 jobs:
   dispatch:
     name: Create dispatch event
+    if: github.event.repository.fork == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
