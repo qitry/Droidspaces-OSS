@@ -158,7 +158,39 @@ public final class TerminalRendererTest {
             + "  \u250c\u2500\u252c\u2500\u2510  \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588  \u2591\u2592\u2593\u2588  \ue0b6\u2588\ue0b4  \uf013  \uf121  \uf418  \uf0e7  \uf17c  \udb80\udc04\r\n"
             + "  \u2514\u2500\u2534\u2500\u2518  \u7ec8\u7aef\u6e32\u67d3  cafe\u0301  \ud83d\ude03 \ud83d\udc69\u200d\ud83d\udcbb \ud83c\uddfa\ud83c\uddf8 \u2764\ufe0f  \033[1mBold\033[0;3m Italic\033[0m\r\n\r\n " + prompt);
         emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff151921;
-        Bitmap image = render(renderer, emulator);
+        Bitmap terminal = render(renderer, emulator);
+        // Keep the small type at device resolution. Scaling the 30 px preview hides rasterization issues.
+        int[] sizes = {12, 14, 18};
+        int height = terminal.getHeight();
+        TerminalRenderer[] previews = new TerminalRenderer[sizes.length];
+        for (int i = 0; i < sizes.length; i++) {
+            previews[i] = new TerminalRenderer(context, sizes[i], font);
+            height += 4 * previews[i].mFontLineSpacing;
+        }
+        Bitmap image = Bitmap.createBitmap(terminal.getWidth(), height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        canvas.drawBitmap(terminal, 0, 0, null);
+        canvas.translate(0, terminal.getHeight());
+        for (TerminalRenderer small : previews) {
+            int size = small.mTextSize;
+            String sample = "终端渲染，检查配置。警告：磁盘空间不足！";
+            TerminalEmulator paragraph = screen(small, 46, 4,
+                "\033[?25l " + size + "  " + sample + "\r\n"
+                + "     \033[1m" + sample + "\033[0m\r\n"
+                + "     文件（只读）、目录【缓存】《说明》？\r\n"
+                + "     \033[7m中文，标点。\033[0m  A中文B | CPU 100%  \uf120");
+            int half = terminal.getWidth() / 2;
+            for (int side = 0; side < 2; side++) {
+                paragraph.mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = side == 0 ? Color.WHITE : Color.BLACK;
+                paragraph.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = side == 0 ? Color.BLACK : Color.WHITE;
+                canvas.save();
+                canvas.translate(side * half, 0);
+                canvas.clipRect(0, 0, half, 4 * small.mFontLineSpacing);
+                small.render(paragraph, canvas, 0, -1, -1, -1, -1);
+                canvas.restore();
+            }
+            canvas.translate(0, 4 * small.mFontLineSpacing);
+        }
         try (FileOutputStream out = new FileOutputStream(new File(context.getCacheDir(), "terminal.png"))) {
             assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, out));
         }
