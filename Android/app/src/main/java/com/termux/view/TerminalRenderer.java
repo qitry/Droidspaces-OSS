@@ -20,6 +20,8 @@ public final class TerminalRenderer {
     private final int baseline;
     private final Paint[] faces = new Paint[4];
     private final boolean[] canBatch = new boolean[4];
+    private final Paint[] cjk = new Paint[4];
+    private final int cjkBaseline;
     private final Paint fallback = new Paint();
     private final Paint fill = new Paint(0);
     private final Rect bounds = new Rect();
@@ -49,6 +51,34 @@ public final class TerminalRenderer {
         mFontLineSpacing = Math.max(1, fm.descent - fm.ascent + fm.leading);
         baseline = (mFontLineSpacing - fm.descent - fm.ascent) / 2;
         mFontWidth = Math.max(1, Math.round(faces[0].measureText("M")));
+
+        // Two JetBrains Mono cells span 1.2 em. Give those pixels to the CJK
+        // rasterizer before hinting, without stretching wider imported fonts.
+        int available = Math.min(2 * mFontWidth, mFontLineSpacing - 1);
+        int em = Math.max(1, Math.min(available, Math.round(textSize * 1.2f)));
+        for (int style = 0; style < cjk.length; style++) {
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setTextLocales(context.getResources().getConfiguration().getLocales());
+            paint.setTypeface(mTypeface);
+            paint.setTextSize(em);
+            paint.setHinting(Paint.HINTING_ON);
+            paint.setTextAlign(Paint.Align.CENTER);
+            if ((style & Typeface.ITALIC) != 0) {
+                // Leave room for the slant at both edges of the double cell.
+                paint.setTextSkewX(-0.12f);
+                paint.setTextScaleX(0.9f);
+            }
+            if ((style & Typeface.BOLD) != 0) {
+                // Android often synthesizes bold from the only CJK face. A full
+                // synthetic stroke closes the gaps between adjacent horizontals.
+                paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setStrokeWidth(em / 60f);
+            }
+            cjk[style] = paint;
+        }
+        cjk[0].getTextBounds("国", 0, 1, bounds);
+        cjkBaseline = Math.round(mFontLineSpacing * 0.5f - bounds.exactCenterY());
 
         char[] ascii = new char[95];
         for (int i = 0; i < ascii.length; i++) ascii[i] = (char) (32 + i);
@@ -198,6 +228,21 @@ public final class TerminalRenderer {
                              int right, int bottom, int face, int color) {
         int cp = Character.codePointAt(text, start, end);
         boolean emoji = TerminalCluster.isEmoji(text, start, end);
+        if (!emoji && right - left == 2 * mFontWidth && isCjk(cp)) {
+            // Center the advance, not the ink: （ and ） have opposite bearings,
+            // and ， and 。 sit towards the preceding ideograph in Simplified Chinese.
+            Paint paint = cjk[face];
+            // JetBrains Mono maps fullwidth braces to its single-column braces.
+            paint.setTypeface(cp == 0xff5b || cp == 0xff5d ? Typeface.DEFAULT : mTypeface);
+            paint.setColor(color);
+            int save = canvas.save();
+            canvas.clipRect(left, top, right, bottom);
+            int shift = Math.round(paint.getTextSkewX() * (cjkBaseline - mFontLineSpacing * 0.5f));
+            canvas.drawTextRun(text, start, end - start, start, end - start,
+                left + mFontWidth + shift, top + cjkBaseline, false, paint);
+            canvas.restoreToCount(save);
+            return;
+        }
         Typeface primary = faces[face].getTypeface();
         Typeface resolved = emoji ? Typeface.DEFAULT : symbols.resolve(cp, primary);
         boolean icon = cp >= 0xe000 && cp <= 0xf8ff || cp >= 0xf0000 && cp <= 0x10fffd;
@@ -219,7 +264,7 @@ public final class TerminalRenderer {
             paint.getTextBounds(text, start, count, bounds);
         }
         if (bounds.isEmpty()) return;
-        // Fit ink rather than the advance: side bearings vary across CJK, custom fonts and icons.
+        // Icons and emoji can have very different advances from their terminal width.
         float scale = Math.min(1f, Math.min((float) (right - left) / bounds.width(),
                 (float) mFontLineSpacing / bounds.height()));
         float x = (left + right) * 0.5f - bounds.exactCenterX() * scale;
@@ -231,6 +276,12 @@ public final class TerminalRenderer {
         if (scale < 1f) canvas.scale(scale, scale);
         canvas.drawTextRun(text, start, count, start, count, 0, 0, false, paint);
         canvas.restoreToCount(save);
+    }
+
+    private static boolean isCjk(int cp) {
+        return cp >= 0x2e80 && cp <= 0x9fff || cp >= 0xf900 && cp <= 0xfaff
+            || cp >= 0xfe10 && cp <= 0xfe6b || cp >= 0xff01 && cp <= 0xffe6
+            || cp >= 0x20000 && cp <= 0x3fffd;
     }
 
     private void rect(Canvas canvas, int left, int top, int right, int bottom, int color) {
