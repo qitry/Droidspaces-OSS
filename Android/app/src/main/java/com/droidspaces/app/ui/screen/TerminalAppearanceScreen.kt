@@ -53,10 +53,10 @@ import com.droidspaces.app.ui.component.NavRow
 import com.droidspaces.app.ui.component.SettingsGroup
 import com.droidspaces.app.ui.component.SwitchItem
 import com.droidspaces.app.ui.component.TerminalFontDialog
-import com.droidspaces.app.ui.theme.HarmonyOsSans
 import com.droidspaces.app.ui.theme.JetBrainsMono
 import com.droidspaces.app.util.FontInfo
 import com.droidspaces.app.util.PreferencesManager
+import java.io.File
 import kotlin.math.roundToInt
 
 // Same bounds pinch-to-zoom enforces in TerminalBackEnd
@@ -88,13 +88,11 @@ fun TerminalAppearanceScreen(onBack: () -> Unit) {
     // remove the file the selection points at
     // The card previews the selection in its own face, same as the picker rows
     val (fontSummary, fontFamily) = remember(selectedFont, showFontDialog) {
-        val file = FontInfo.importedFile(context, selectedFont)
-        val family = file?.let { FontInfo.family(it) }
-        when {
-            selectedFont == FontInfo.JETBRAINS_MONO -> context.getString(R.string.terminal_font_jetbrains) to JetBrainsMono
-            file != null && family != null -> FontInfo.displayName(file) to family
-            else -> context.getString(R.string.terminal_font_default) to HarmonyOsSans
-        }
+        val file = selectedFont.takeIf { it.isNotEmpty() }
+            ?.let { File(FontInfo.fontsDir(context), it) }
+            ?.takeIf { it.isFile }
+        if (file == null) context.getString(R.string.terminal_font_default) to JetBrainsMono
+        else FontInfo.displayName(file) to (FontInfo.family(file) ?: JetBrainsMono)
     }
 
     Scaffold(

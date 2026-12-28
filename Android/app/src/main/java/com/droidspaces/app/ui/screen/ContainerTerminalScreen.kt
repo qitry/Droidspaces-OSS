@@ -49,11 +49,13 @@ import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysConstants
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysInfo
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysListener
 import com.droidspaces.app.ui.terminal.virtualkeys.VirtualKeysView
+import android.graphics.Typeface
 import com.droidspaces.app.util.AnimationUtils
 import com.droidspaces.app.util.ContainerOSInfoManager
 import com.droidspaces.app.util.ContainerUsersManager
 import com.droidspaces.app.util.FontInfo
 import com.droidspaces.app.util.PreferencesManager
+import java.io.File
 import com.droidspaces.app.ui.util.FullScreenLoading
 import com.droidspaces.app.ui.util.LoadingSize
 import com.termux.terminal.TerminalSession
@@ -67,6 +69,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.content.res.ResourcesCompat
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.DsRadioRow
 
@@ -461,8 +464,15 @@ private fun TerminalTabView(
     val prefsManager = remember { PreferencesManager.getInstance(context) }
     val fontSizePx = TerminalSessionService.globalSessionList[tab.id]?.fontSizePx ?: prefsManager.terminalFontSizePx
     // Read once at entry, re-enter to apply, same contract as terminalDarkTheme below.
+    // A missing or corrupt custom font falls back to bundled JetBrains Mono, and a
+    // null bundled font falls back to the system default.
     val terminalTypeface = remember {
-        FontInfo.terminalTypeface(context, prefsManager.terminalFontFile)
+        prefsManager.terminalFontFile
+            .takeIf { it.isNotEmpty() }
+            ?.let { File(FontInfo.fontsDir(context), it) }
+            ?.takeIf { it.isFile }
+            ?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
+            ?: ResourcesCompat.getFont(context, R.font.jetbrains_mono)
     }
 
     // Terminal-only dark mode: renders the terminal page dark even when the rest

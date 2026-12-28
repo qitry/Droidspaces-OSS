@@ -157,7 +157,7 @@ public final class TerminalRendererTest {
     }
 
     @Test public void terminalPreview() throws Exception {
-        TerminalRenderer renderer = new TerminalRenderer(context, 30, null);
+        TerminalRenderer renderer = new TerminalRenderer(context, 30, font);
         String prompt = "\033[48;2;125;218;174;30m \uf120 debian \033[38;2;125;218;174;48;2;54;82;122m\ue0b0"
             + "\033[97m \uf07c ~/src \033[38;2;54;82;122;48;2;82;68;116m\ue0b0\033[97m \ue0a0 main "
             + "\033[0;38;2;82;68;116m\ue0b0\033[0m ";
@@ -177,7 +177,7 @@ public final class TerminalRendererTest {
         int height = terminal.getHeight();
         TerminalRenderer[] previews = new TerminalRenderer[sizes.length];
         for (int i = 0; i < sizes.length; i++) {
-            previews[i] = new TerminalRenderer(context, sizes[i], null);
+            previews[i] = new TerminalRenderer(context, sizes[i], font);
             height += 4 * previews[i].mFontLineSpacing;
         }
         Bitmap image = Bitmap.createBitmap(terminal.getWidth(), height, Bitmap.Config.ARGB_8888);

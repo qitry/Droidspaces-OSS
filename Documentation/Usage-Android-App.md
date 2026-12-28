@@ -116,7 +116,7 @@ Tap the menu beside the keyboard button to open **Terminal sessions**.
 
 **Settings**, **Terminal** holds the terminal's own settings:
 
-- **Font family**: HarmonyOS Sans SC Medium by default, with Symbols Nerd Font Mono for icons. Latin letters occupy one column and Chinese characters and fullwidth punctuation occupy two. You can also select JetBrains Mono Nerd Font or import a monospace font.
+- **Font family**: the font, which defaults to JetBrains Mono Nerd Font Medium and can import any monospace font.
 - **Font size**: the starting text size for new sessions.
 - **Terminal Dark Mode**: dark colours for the terminal page only.
 - **Confirm Before Closing**: asks before closing a terminal session.

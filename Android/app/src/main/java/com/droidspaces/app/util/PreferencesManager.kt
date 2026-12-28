@@ -96,7 +96,8 @@ class PreferencesManager private constructor(context: Context) {
     // a session is created; pinch-to-zoom then adjusts that session in memory only.
     var terminalFontSizePx: Int by pref(KEY_TERMINAL_FONT_SIZE, 30)
 
-    // Empty for HarmonyOS Sans, FontInfo.JETBRAINS_MONO or a filename in filesDir/fonts/.
+    // Filename inside filesDir/fonts/; "" = the bundled JetBrains Mono. Like the
+    // size above, sessions read it once at creation.
     var terminalFontFile: String by pref(KEY_TERMINAL_FONT_FILE, "")
 
     // Opt-in guard for the X on a terminal tab; off by default because it

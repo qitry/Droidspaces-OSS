@@ -105,9 +105,7 @@ https://raw.githubusercontent.com/Droidspaces/linuxcontainers-mirror/refs/heads/
 - **组合键**：点 Ctrl、Alt 或 Shift 后再按其他键。连续按方向键时，Shift 会保持选中。再点一次修饰键可取消，长按可锁定。
 - **更多按键**：在方向键上上滑可触发 Page Up、Home、Page Down 或 End。点 **More** 或在上面左滑可切换到第二层，使用 F1 到 F12、Insert 和 **Back**。
 
-在**设置**的**终端**页面可以设置字体、初始字号、仅对终端生效的深色模式、关闭会话前的确认提示和**轻触即可打开键盘**。
-
-**字体系列**默认使用 HarmonyOS Sans SC Medium，图标由 Symbols Nerd Font Mono 补齐。英文占一格，汉字和全角标点占两格。也可以选择 JetBrains Mono Nerd Font 或导入等宽字体。
+在**设置**的**终端**页面可以设置字体（默认 JetBrains Mono Nerd Font Medium，支持导入自定义等宽字体）、初始字号、仅对终端生效的深色模式、关闭会话前的确认提示和**轻触即可打开键盘**。
 
 ## 设置
 
