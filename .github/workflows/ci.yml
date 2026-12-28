@@ -24,6 +24,12 @@ on:
         required: false
         type: string
 
+# Supersede builds of the same branch or PR. Manual releases share the tag's
+# queue so a push to main cannot interrupt a release while it uploads assets.
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag_name && format('refs/tags/{0}', inputs.tag_name) || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.tag_name }}
+
 permissions:
   # Only the release job writes, and it asks for that itself
   contents: read

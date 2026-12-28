@@ -10,6 +10,10 @@ on:
       - 'Android/app/src/main/java/com/droidspaces/app/ui/screen/ContainerTerminalScreen.kt'
       - 'Android/app/src/main/java/com/droidspaces/app/ui/terminal/**'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
