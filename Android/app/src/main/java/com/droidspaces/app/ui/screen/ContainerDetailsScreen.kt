@@ -1,28 +1,28 @@
 package com.droidspaces.app.ui.screen
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droidspaces.app.R
-import com.droidspaces.app.ui.component.ContainerUsersCard
+import com.droidspaces.app.ui.component.*
+import com.droidspaces.app.ui.util.LoadingIndicator
+import com.droidspaces.app.ui.util.LoadingSize
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
 import com.droidspaces.app.ui.viewmodel.SystemStatsViewModel
 import com.droidspaces.app.util.*
 import kotlinx.coroutines.delay
-import ui.feice.mochi.basic.MochiProgressBar
-import ui.feice.mochi.basic.Text
-import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
-import ui.feice.mochi.list.*
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiTheme
 
 enum class InitSystem { SYSTEMD, PROCD, OPENRC, RUNIT }
 
@@ -60,85 +60,77 @@ fun ContainerDetailsScreen(
         checking = false
     }
     ContainerActionHost(containerViewModel, onEdit) { controls ->
-        ProvideMochiOverscroll {
-            MochiLazyCompactTitleScaffold(
-                title = name,
-                navigationIcon = { MochiBackButton(onClick = onNavigateBack) },
-                actions = { ContainerMenu(container, info, controls) },
-                onRefresh = { containerViewModel.refresh() }
-            ) {
-                mochiListSection("identity") {
-                    row {
-                        MochiListRow(
-                            title = stringResource(if (running) R.string.running else R.string.status_stopped),
-                            subtitle = distro,
-                            trailing = { ContainerButton(container, controls, onNavigateToTerminal) }
-                        )
-                    }
-                    row {
-                        DetailValue(R.string.hostname, info?.hostname ?: container.hostname.ifBlank { name })
-                    }
-                    if (running) {
-                        info?.ipAddress?.takeIf { it.isNotBlank() }?.let { ip -> row { DetailValue(R.string.ip_address, ip) } }
-                        info?.uptime?.let { uptime -> row { DetailValue(R.string.uptime, uptime) } }
-                    }
-                }
-                if (running) {
-                    mochiListSection("resources") {
-                        row {
-                            DetailValue(R.string.cpu_usage_label, info?.cpuUsage?.let { stringResource(R.string.cpu_percent_label, it) })
+        ListPage(name, onNavigateBack, actions = { ContainerMenu(container, info, controls) }) {
+            PullToRefreshWrapper(onRefresh = { containerViewModel.refresh() }) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(horizontal = screenGutter()).padding(bottom = 24.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                stringResource(if (running) R.string.running else R.string.status_stopped),
+                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                                color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!distro.isNullOrBlank() && distro != name) {
+                                Text(distro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
-                        row { DetailValue(R.string.ram_usage_label, info?.ramLabel(context)) }
-                        if (container.useSparseImage) row { DiskUsageRow(container) }
+                        ContainerButton(container, controls, onNavigateToTerminal)
                     }
-                    val system = init
-                    mochiListSection("services") {
-                        row {
-                            MochiListRow(
+                    ListRule()
+                    FactRow(R.string.hostname, info?.hostname ?: container.hostname.ifBlank { name })
+                    if (running) {
+                        info?.ipAddress?.takeIf { it.isNotBlank() }?.let {
+                            ListRule()
+                            FactRow(R.string.ip_address, it)
+                        }
+                        ListRule()
+                        FactRow(R.string.uptime, info?.uptime)
+                        ListRule()
+                        FactRow(R.string.cpu_usage_label, info?.cpuUsage?.let { stringResource(R.string.cpu_percent_label, it) })
+                        ListRule()
+                        FactRow(R.string.ram_usage_label, info?.ramLabel(context))
+                        if (container.useSparseImage) {
+                            ListRule()
+                            DiskUsageRow(container)
+                        }
+                        ListRule()
+                        val system = init
+                        if (checking) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
+                                LoadingIndicator(LoadingSize.Medium)
+                            }
+                        } else if (system == null) {
+                            FactRow(R.string.init_system, null)
+                        } else {
+                            NavRow(
                                 title = stringResource(when (system) {
                                     InitSystem.SYSTEMD -> R.string.systemd
                                     InitSystem.PROCD -> R.string.openwrt
                                     InitSystem.OPENRC -> R.string.openrc
                                     InitSystem.RUNIT -> R.string.runit
-                                    null -> R.string.init_system
                                 }),
-                                value = when {
-                                    checking -> null
-                                    system != null -> stringResource(R.string.manage)
-                                    else -> stringResource(R.string.not_available)
-                                },
-                                loading = checking,
-                                enabled = system != null,
-                                chevron = system != null,
-                                onClick = { if (system != null) onNavigateToServices(system) }
+                                onClick = { onNavigateToServices(system) },
+                                value = stringResource(R.string.manage)
                             )
                         }
-                    }
-                    item("users") {
+                        ListRule()
                         ContainerUsersCard(
                             containerName = name, users = users,
                             onRefresh = { users = ContainerUsersManager.getUsers(name, useCache = false) },
                             snackbarHostState = controls.snackbar
                         )
                     }
+                    ListRule()
+                    ContainerConfiguration(container) { onEdit(name) }
                 }
-                item("configuration") { ContainerConfiguration(container) { onEdit(name) } }
             }
         }
-    }
-}
-
-@Composable
-private fun DetailValue(label: Int, value: String?) {
-    // Mochi's inline value is single-line. A long address must remain readable and selectable.
-    val display = value ?: stringResource(R.string.not_available)
-    if (display.length > 18 || com.droidspaces.app.ui.component.isCompactWidth()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text(stringResource(label), style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.onSurfaceVariant)
-            androidx.compose.foundation.text.selection.SelectionContainer { Text(display) }
-        }
-    } else {
-        MochiListRow(stringResource(label), value = display)
     }
 }
 
@@ -158,7 +150,7 @@ private fun DiskUsageRow(container: ContainerInfo) {
         }
     }
     val disk = usage
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.disk_usage))
         Text(
             if (disk == null) stringResource(if (loading) R.string.disk_usage_calculating else R.string.not_available)
@@ -167,10 +159,13 @@ private fun DiskUsageRow(container: ContainerInfo) {
                 ResourceLimits.formatUsage(context, disk.usedBytes / 1024),
                 ResourceLimits.formatUsage(context, disk.totalBytes / 1024)
             ),
-            style = MochiTheme.textStyles.subhead, color = MochiTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (disk != null && disk.totalBytes > 0) {
-            MochiProgressBar(progress = (disk.usedBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                progress = { (disk.usedBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -178,13 +173,7 @@ private fun DiskUsageRow(container: ContainerInfo) {
 @Composable
 private fun ContainerConfiguration(container: ContainerInfo, onEdit: () -> Unit) {
     val context = LocalContext.current
-    val netModeLabel = stringResource(when (container.netMode) {
-        "nat" -> R.string.network_mode_nat_short
-        "none" -> R.string.network_mode_none_short
-        "gateway" -> R.string.network_mode_gateway_short
-        "macvlan" -> R.string.network_mode_macvlan_short
-        else -> R.string.network_mode_host_short
-    })
+    val netModeLabel = shortNetworkMode(container.netMode)
     val options = remember(container, context) {
         buildList {
             if (container.disableIPv6) add(context.getString(R.string.ipv6_option))
@@ -204,14 +193,16 @@ private fun ContainerConfiguration(container: ContainerInfo, onEdit: () -> Unit)
             if (container.runAtBoot) add(context.getString(R.string.run_at_boot))
         }
     }
-    MochiListSection(header = stringResource(R.string.configuration_title)) {
-        DetailValue(R.string.network_mode, netModeLabel)
-        if (container.useSparseImage) container.sparseImageSizeGB?.let { DetailValue(R.string.image_size, stringResource(R.string.gb_size, it)) }
-        ResourceLimits.memoryLabel(context, container)?.let { DetailValue(R.string.limit_memory, it) }
-        ResourceLimits.cpuLabel(context, container)?.let { DetailValue(R.string.limit_cpu, it) }
-        ResourceLimits.pinLabel(context, container.cpusetCpus)?.let { DetailValue(R.string.limit_pin, it) }
-        ResourceLimits.pidsLabel(context, container)?.let { DetailValue(R.string.limit_pids, it) }
-        if (options.isNotEmpty()) DetailValue(R.string.options, options.joinToString(", "))
-        MochiListRow(stringResource(R.string.edit_container_configuration), onClick = onEdit, chevron = true)
+    Column {
+        SectionHeader(stringResource(R.string.configuration_title), Modifier.padding(start = 4.dp, top = 20.dp, bottom = 4.dp))
+        FactRow(R.string.network_mode, netModeLabel)
+        if (container.useSparseImage) container.sparseImageSizeGB?.let { FactRow(R.string.image_size, stringResource(R.string.gb_size, it)) }
+        ResourceLimits.memoryLabel(context, container)?.let { FactRow(R.string.limit_memory, it) }
+        ResourceLimits.cpuLabel(context, container)?.let { FactRow(R.string.limit_cpu, it) }
+        ResourceLimits.pinLabel(context, container.cpusetCpus)?.let { FactRow(R.string.limit_pin, it) }
+        ResourceLimits.pidsLabel(context, container)?.let { FactRow(R.string.limit_pids, it) }
+        if (options.isNotEmpty()) FactRow(R.string.options, options.joinToString(", "))
+        ListRule()
+        NavRow(stringResource(R.string.edit_container_configuration), onClick = onEdit)
     }
 }

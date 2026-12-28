@@ -686,4 +686,30 @@
     <string name="limit_pin_core">核心 %1$d</string>
     <string name="limit_pin_clock">最高可達 %1$s GHz</string>
     <string name="limit_pin_requirement">CONFIG_CPUSETS，且核心命令列中未設定 cgroup_disable=cpuset</string>
+
+    <string name="host_ready">執行正常</string>
+    <string name="host_daemon">常駐程序</string>
+    <string name="host_direct">直接執行</string>
+    <string name="host_counts">%2$d 個容器，%1$d 個執行中</string>
+    <string name="host_version">後端 %1$s</string>
+    <string name="host_mode">執行模式</string>
+    <string name="status_pending">正在讀取狀態…</string>
+    <string name="home_cpu">CPU %1$.1f%%</string>
+    <string name="home_memory">記憶體 %1$s</string>
+    <string name="home_image">%1$d GB 映像</string>
+    <string name="home_network">網路：%1$s</string>
+    <string name="theme_mode">明暗模式</string>
+    <string name="theme_auto">跟隨系統</string>
+    <string name="theme_light">淺色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_black">深色時使用純黑背景</string>
+    <string name="theme_wallpaper">從桌布取色</string>
+    <string name="theme_contrast">增強對比度</string>
+    <string name="theme_custom">自訂顏色</string>
+    <string name="theme_hue">色相</string>
+    <string name="theme_reset">恢復預設外觀</string>
+    <string name="home_details">顯示資源和儲存資訊</string>
+    <string name="home_ip">顯示 IP 位址</string>
+    <string name="home_list">容器清單</string>
+    <string name="home_spacing">列間距</string>
 </resources>

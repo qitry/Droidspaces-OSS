@@ -49,7 +49,8 @@ class ContainerViewModel(application: Application) : AndroidViewModel(applicatio
 
     // Cached configs all read as stopped, so until the first fetch lands the running
     // count comes from the number saved with them.
-    private var loaded by mutableStateOf(false)
+    var loaded by mutableStateOf(false)
+        private set
 
     // Refresh state
     var isRefreshing by mutableStateOf(false)

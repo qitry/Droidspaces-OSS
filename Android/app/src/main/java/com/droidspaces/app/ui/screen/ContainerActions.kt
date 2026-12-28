@@ -1,101 +1,156 @@
 package com.droidspaces.app.ui.screen
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
 import com.droidspaces.app.service.TerminalSessionService
+import com.droidspaces.app.ui.component.DsBottomSheet
+import com.droidspaces.app.ui.component.ListRule
+import com.droidspaces.app.ui.util.LoadingIndicator
+import com.droidspaces.app.ui.util.LoadingSize
 import com.droidspaces.app.ui.util.showError
 import com.droidspaces.app.util.AnlandUtils
 import com.droidspaces.app.util.ContainerInfo
 import com.droidspaces.app.util.ContainerOSInfoManager.OSInfo
 import com.droidspaces.app.util.TermuxX11Utils
-import kotlinx.collections.immutable.toPersistentList
-import ui.feice.mochi.basic.*
-import ui.feice.mochi.icons.MochiLucideIcon
-import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 internal fun ContainerButton(container: ContainerInfo, controls: ContainerControls, onTerminal: () -> Unit) {
     val hasSession by remember(container.name) {
         derivedStateOf { TerminalSessionService.globalSessionList.values.any { it.containerName == container.name } }
     }
+    val running = container.isRunning
     val label = stringResource(when {
-        !container.isRunning -> R.string.start
+        !running -> R.string.start
         hasSession -> R.string.restore
         else -> R.string.terminal
     })
-    val configuration = LocalConfiguration.current
-    val compact = configuration.screenWidthDp < 340 || configuration.fontScale > 1.2f || label.length > 9
-    val open = if (container.isRunning) onTerminal else {
-        { controls.perform(container, ContainerAction.Start) }
-    }
-    when {
-        controls.busy == container.name -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { MochiActivityIndicator() }
-        compact -> MochiIconButton(onClick = open, size = 48.dp) {
-            MochiLucideIcon(when {
-                !container.isRunning -> "play"
-                hasSession -> "history"
-                else -> "terminal"
-            }, contentDescription = label)
+    val config = LocalConfiguration.current
+    val compact = config.screenWidthDp < 320 || config.fontScale > 1.25f || label.length > 9
+    val colors = MaterialTheme.colorScheme
+    val ink = if (running) colors.primary else colors.onSurfaceVariant
+    val busy = controls.busy == container.name
+    // The pill stays visually small while the whole 48 dp target responds to taps.
+    Box(
+        Modifier.clip(CircleShape).clickable(enabled = !busy, role = Role.Button) {
+            if (running) onTerminal() else controls.perform(container, ContainerAction.Start)
+        }.heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier.widthIn(min = if (compact) 48.dp else 72.dp).heightIn(min = 38.dp)
+                .background(if (running) colors.secondaryContainer else colors.surfaceContainer, CircleShape)
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (busy) LoadingIndicator(LoadingSize.Small, color = ink)
+            else {
+                Icon(
+                    if (running) Icons.Outlined.Terminal else Icons.Outlined.PlayArrow,
+                    if (compact) label else null, Modifier.size(if (compact) 20.dp else 16.dp), tint = ink
+                )
+                if (!compact) Text(label, style = MaterialTheme.typography.labelLarge, color = ink, fontWeight = FontWeight.SemiBold)
+            }
         }
-        else -> MochiButton(
-            onClick = open, style = MochiButtonStyle.Tonal,
-            minHeight = 48.dp, contentPadding = PaddingValues(horizontal = 14.dp)
-        ) { Text(label, style = MochiTheme.textStyles.subhead) }
+    }
+}
+
+internal class SheetAction(
+    val text: Int, val icon: ImageVector, val danger: Boolean, val perform: () -> Unit
+)
+
+internal class ActionList {
+    internal val entries = mutableListOf<SheetAction>()
+    fun action(text: Int, icon: ImageVector, danger: Boolean = false, perform: () -> Unit) {
+        entries += SheetAction(text, icon, danger, perform)
     }
 }
 
 @Composable
-internal fun ContainerMenu(container: ContainerInfo, live: OSInfo?, controls: ContainerControls) {
+internal fun ActionSheet(title: String, onDismiss: () -> Unit, actions: ActionList.() -> Unit) {
+    val items = ActionList().apply(actions).entries
+    DsBottomSheet(
+        title = title, onDismiss = onDismiss,
+        titleAction = {
+            IconButton(onClick = { close(onDismiss) }) {
+                Icon(Icons.Outlined.Close, stringResource(R.string.close))
+            }
+        }
+    ) { sheet ->
+        Column {
+            items.forEachIndexed { index, item ->
+                if (item.danger && index > 0 && !items[index - 1].danger) ListRule()
+                val color = if (item.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
+                            sheet.close {
+                                onDismiss()
+                                item.perform()
+                            }
+                        }
+                        .heightIn(min = 48.dp).padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Icon(item.icon, null, Modifier.size(22.dp), tint = color)
+                    Text(stringResource(item.text), style = MaterialTheme.typography.bodyLarge, color = color)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ContainerMenu(
+    container: ContainerInfo, live: OSInfo?, controls: ContainerControls, onDetails: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember(container.name, container.isRunning) { mutableStateOf(false) }
-    fun item(label: Int, icon: String, action: ContainerAction, divider: Boolean = false) = MochiItem(
-        label = context.getString(label),
-        divider = divider,
-        destructive = action == ContainerAction.Uninstall || action == ContainerAction.Stop,
-        icon = { MochiLucideIcon(icon, size = 18.dp, tint = it) },
-        onClick = { controls.perform(container, action) }
-    )
-    // A saved display preference only takes effect on reboot. The running
-    // container reports which display can actually be opened now.
-    val items = buildList {
-        if (container.isRunning) {
-            val socket = live?.anlandSocket
-            if (socket != null || live?.x11 == true) add(MochiItem(
-                label = stringResource(if (socket != null) R.string.anland_option else R.string.termux_x11_option),
-                icon = { MochiLucideIcon("monitor", tint = it, size = 18.dp) },
-                onClick = {
-                    if (socket != null) {
-                        if (!AnlandUtils.launchWindow(context, container.name, socket))
-                            scope.showError(controls.snackbar, context.getString(R.string.anland_not_installed))
-                    } else if (!TermuxX11Utils.launch(context)) {
-                        scope.showError(controls.snackbar, context.getString(R.string.termux_x11_not_installed))
-                    }
-                }
-            ))
-            add(item(R.string.restart, "rotate-cw", ContainerAction.Restart))
-            add(item(R.string.stop, "square", ContainerAction.Stop))
-        }
-        add(item(R.string.view_logs, "file-text", ContainerAction.Logs, divider = container.isRunning))
-        add(item(R.string.edit_container_configuration, "settings-2", ContainerAction.Edit))
-        if (container.useSparseImage) add(item(R.string.resize_sparse_image, "hard-drive", ContainerAction.Resize))
-        else add(item(R.string.migrate_to_sparse_image, "hard-drive", ContainerAction.Migrate))
-        add(item(R.string.export_container, "archive", ContainerAction.Export))
-        add(item(R.string.uninstall_container_menu, "trash-2", ContainerAction.Uninstall, divider = true))
+    IconButton(onClick = { expanded = true }, enabled = controls.busy != container.name) {
+        Icon(Icons.Outlined.MoreVert, stringResource(R.string.options))
     }
-    MochiIconDropdown(
-        expanded = expanded, onExpandedChange = { expanded = it },
-        enabled = controls.busy != container.name,
-        items = items.toPersistentList(), onItemClick = {}, size = 48.dp,
-        menuWidth = (LocalConfiguration.current.screenWidthDp - 32).coerceIn(160, 310).dp
-    ) {
-        MochiLucideIcon("ellipsis-vertical", size = 20.dp, contentDescription = stringResource(R.string.options))
+    if (expanded) ActionSheet(container.name, onDismiss = { expanded = false }) {
+        fun run(action: ContainerAction) = controls.perform(container, action)
+        if (onDetails != null) action(R.string.container_info, Icons.Outlined.Info, perform = onDetails)
+        action(R.string.view_logs, Icons.Outlined.Article) { run(ContainerAction.Logs) }
+        if (container.isRunning) {
+            // Only offer a display if this boot actually has a socket.
+            val socket = live?.anlandSocket
+            if (socket != null) action(R.string.anland_option, Icons.Outlined.DesktopWindows) {
+                if (!AnlandUtils.launchWindow(context, container.name, socket))
+                    scope.showError(controls.snackbar, context.getString(R.string.anland_not_installed))
+            } else if (live?.x11 == true) action(R.string.termux_x11_option, Icons.Outlined.DesktopWindows) {
+                if (!TermuxX11Utils.launch(context))
+                    scope.showError(controls.snackbar, context.getString(R.string.termux_x11_not_installed))
+            }
+            action(R.string.restart, Icons.Outlined.RestartAlt) { run(ContainerAction.Restart) }
+        } else action(R.string.start, Icons.Outlined.PlayArrow) { run(ContainerAction.Start) }
+        action(R.string.edit_container_configuration, Icons.Outlined.Tune) { run(ContainerAction.Edit) }
+        if (container.useSparseImage) {
+            action(R.string.resize_sparse_image, Icons.Outlined.Storage) { run(ContainerAction.Resize) }
+        } else action(R.string.migrate_to_sparse_image, Icons.Outlined.Storage) { run(ContainerAction.Migrate) }
+        action(R.string.export_container, Icons.Outlined.Archive) { run(ContainerAction.Export) }
+        if (container.isRunning) action(R.string.stop, Icons.Outlined.Stop, danger = true) { run(ContainerAction.Stop) }
+        action(R.string.uninstall_container_menu, Icons.Outlined.Delete, danger = true) { run(ContainerAction.Uninstall) }
     }
 }

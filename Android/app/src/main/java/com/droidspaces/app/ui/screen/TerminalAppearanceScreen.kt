@@ -54,7 +54,6 @@ import com.droidspaces.app.ui.component.SettingsGroup
 import com.droidspaces.app.ui.component.SwitchItem
 import com.droidspaces.app.ui.component.TerminalFontDialog
 import com.droidspaces.app.ui.theme.JetBrainsMono
-import com.droidspaces.app.ui.theme.rememberThemeState
 import com.droidspaces.app.util.FontInfo
 import com.droidspaces.app.util.PreferencesManager
 import java.io.File
@@ -75,7 +74,6 @@ fun TerminalAppearanceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val prefsManager = remember { PreferencesManager.getInstance(context) }
-    val darkTheme = rememberThemeState().darkTheme
 
     // Local mirrors so the controls update immediately without waiting on a
     // SharedPreferences listener, same reasoning as the toggles on SettingsScreen.

@@ -66,9 +66,27 @@ class PreferencesManager private constructor(context: Context) {
 
     var amoledMode: Boolean by pref(KEY_AMOLED_MODE, false)
 
-    var useDynamicColor: Boolean by pref(KEY_USE_DYNAMIC_COLOR, true)
+    var useDynamicColor: Boolean by pref(KEY_USE_DYNAMIC_COLOR, false)
 
     var themePalette: String by pref(KEY_THEME_PALETTE, "BROCCOLI")
+
+    var customHue: Int by pref(KEY_CUSTOM_HUE, -1)
+    var highContrast: Boolean by pref(KEY_CONTRAST, false)
+    var showAddresses: Boolean by pref(KEY_SHOW_IP, true)
+    var showDetails: Boolean by pref(KEY_SHOW_DETAILS, true)
+    var rowSpacing: Int by pref(KEY_ROW_SPACING, 12)
+
+    fun setAppearance(followSystem: Boolean, dark: Boolean) {
+        prefs.edit().putBoolean(KEY_FOLLOW_SYSTEM_THEME, followSystem).putBoolean(KEY_DARK_THEME, dark).apply()
+    }
+
+    fun selectPalette(palette: String) {
+        prefs.edit().putString(KEY_THEME_PALETTE, palette).remove(KEY_CUSTOM_HUE).apply()
+    }
+
+    fun resetAppearance() {
+        prefs.edit().apply { appearanceKeys.forEach { remove(it) } }.apply()
+    }
 
     // Terminal-only dark mode - independent of the app-wide theme, so the rest
     // of the app can stay light while the terminal page renders dark.
@@ -343,6 +361,15 @@ class PreferencesManager private constructor(context: Context) {
         private const val KEY_TERMINAL_CONFIRM_CLOSE = "terminal_confirm_close"
         private const val KEY_TERMINAL_TAP_KEYBOARD = "terminal_tap_keyboard"
         private const val KEY_THEME_PALETTE = "theme_palette"
+        private const val KEY_CUSTOM_HUE = "custom_hue"
+        private const val KEY_CONTRAST = "high_contrast"
+        private const val KEY_SHOW_IP = "show_addresses"
+        private const val KEY_SHOW_DETAILS = "show_details"
+        private const val KEY_ROW_SPACING = "row_spacing"
+        internal val appearanceKeys = setOf(
+            KEY_FOLLOW_SYSTEM_THEME, KEY_DARK_THEME, KEY_AMOLED_MODE, KEY_USE_DYNAMIC_COLOR,
+            KEY_THEME_PALETTE, KEY_CUSTOM_HUE, KEY_CONTRAST, KEY_SHOW_IP, KEY_SHOW_DETAILS, KEY_ROW_SPACING
+        )
         private const val KEY_DAEMON_MODE_ENABLED = "daemon_mode_enabled"
         private const val KEY_SYMLINK_ENABLED = "symlink_enabled"
         private const val KEY_TREAT_AS_64BIT = "treat_as_64bit"
@@ -370,4 +397,3 @@ class PreferencesManager private constructor(context: Context) {
         }
     }
 }
-

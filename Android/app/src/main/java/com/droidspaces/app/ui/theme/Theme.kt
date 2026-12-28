@@ -4,16 +4,15 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import ui.feice.mochi.material3.toMochiColorScheme
-import ui.feice.mochi.theme.MochiTheme
+import com.google.android.material.color.MaterialColors
 
 /**
  * Blend two colors by the given ratio.
@@ -147,59 +146,57 @@ private fun amoledSchemeFrom(dynamicScheme: ColorScheme): ColorScheme =
         tertiaryContainer = dynamicScheme.tertiaryContainer.blend(AMOLED_BLACK, 0.7f)
     )
 
-/**
- * Same idea for the fixed palettes, but the surfaces keep a trace of the selected
- * accent so the palette is still recognisable against the black.
- */
-private fun staticAmoledSchemeFor(palette: ThemePalette): ColorScheme {
-    val p = palette.primaryDark
-    return darkColorSchemeFor(palette).copy(
-        background = AMOLED_BLACK,
-        surface = AMOLED_BLACK,
-        surfaceVariant = AMOLED_BLACK,
-        surfaceContainer = AMOLED_BLACK,
-        surfaceContainerLow = AMOLED_BLACK,
-        surfaceContainerLowest = AMOLED_BLACK,
-        surfaceContainerHigh = AMOLED_BLACK,
-        surfaceContainerHighest = AMOLED_BLACK,
-        outlineVariant = p.copy(alpha = 0.25f), // Keep subtle outline for hierarchy
-        // primaryContainer keeps the dark scheme's opaque blend: a translucent accent here
-        // let the list show through the FAB menu, and no other container role has alpha
-        onPrimaryContainer = p.blend(Color.White, 0.85f)
+// Material derives readable foreground/background pairs from the selected hue.
+private fun customScheme(hue: Int, dark: Boolean): ColorScheme {
+    fun roles(offset: Int, saturation: Float) = MaterialColors.getColorRoles(
+        Color.hsl(((hue + offset) % 360).toFloat(), saturation, 0.48f).toArgb(), !dark
+    )
+    val main = roles(0, 0.68f)
+    val soft = roles(0, 0.22f)
+    val extra = roles(54, 0.42f)
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    val canvas = base.background.blend(Color(main.accent), 0.06f)
+    val surface = base.surfaceContainer.blend(Color(main.accent), 0.08f)
+    return base.copy(
+        primary = Color(main.accent), onPrimary = Color(main.onAccent),
+        primaryContainer = Color(main.accentContainer), onPrimaryContainer = Color(main.onAccentContainer),
+        secondary = Color(soft.accent), onSecondary = Color(soft.onAccent),
+        secondaryContainer = Color(soft.accentContainer), onSecondaryContainer = Color(soft.onAccentContainer),
+        tertiary = Color(extra.accent), onTertiary = Color(extra.onAccent),
+        tertiaryContainer = Color(extra.accentContainer), onTertiaryContainer = Color(extra.onAccentContainer),
+        surface = canvas, background = canvas, surfaceTint = Color(main.accent), surfaceContainer = surface,
+        surfaceContainerLow = canvas.blend(surface, 0.5f),
+        surfaceContainerHigh = surface.blend(Color(main.accent), 0.05f),
+        surfaceContainerHighest = surface.blend(Color(main.accent), 0.12f)
+    )
+}
+
+private fun ColorScheme.moreContrast(dark: Boolean): ColorScheme {
+    val ink = if (dark) Color.White else Color.Black
+    return copy(
+        onSurface = ink, onBackground = ink, onSurfaceVariant = onSurfaceVariant.blend(ink, 0.64f),
+        outline = outline.blend(ink, 0.45f), outlineVariant = outlineVariant.blend(ink, 0.38f),
+        primary = primary.blend(ink, 0.32f), onPrimary = if (dark) Color.Black else Color.White,
+        onSecondaryContainer = onSecondaryContainer.blend(ink, 0.65f)
     )
 }
 
 @Composable
-fun DroidspacesTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    amoledMode: Boolean = false,
-    themePalette: ThemePalette = ThemePalette.BROCCOLI,
-    content: @Composable () -> Unit
-) {
+fun DroidspacesTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-
-    // Memoize color scheme computation to avoid recalculation on every recomposition
-    // This eliminates color processing from the main thread during draw cycles
-    val colorScheme = remember(darkTheme, dynamicColor, amoledMode, themePalette, context) {
-        when {
-        amoledMode && darkTheme && dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                // Pre-computed AMOLED scheme with dynamic colors - zero runtime cost
-            val dynamicScheme = dynamicDarkColorScheme(context)
-                amoledSchemeFrom(dynamicScheme)
+    val theme = rememberThemeState()
+    val darkTheme = theme.darkTheme
+    val colorScheme = remember(context, darkTheme, theme.useDynamicColor, theme.themePalette,
+        theme.customHue, theme.amoledMode, theme.highContrast) {
+        val base = when {
+            theme.useDynamicColor && Build.VERSION.SDK_INT >= 31 ->
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            theme.customHue != null -> customScheme(theme.customHue, darkTheme)
+            darkTheme -> darkColorSchemeFor(theme.themePalette)
+            else -> lightColorSchemeFor(theme.themePalette)
         }
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                // Memoized dynamic color scheme - computed once per theme change
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        amoledMode && darkTheme -> {
-                // Pre-computed static AMOLED scheme using selected palette
-                staticAmoledSchemeFor(themePalette)
-        }
-        darkTheme -> darkColorSchemeFor(themePalette)
-        else -> lightColorSchemeFor(themePalette)
-        }
+        val colors = if (darkTheme && theme.amoledMode) amoledSchemeFrom(base) else base
+        if (theme.highContrast) colors.moreContrast(darkTheme) else colors
     }
 
     // Transparent bars, icons matching the theme. The navigation bar is dark() or
@@ -220,13 +217,6 @@ fun DroidspacesTheme(
         motionScheme = MotionScheme.expressive(),
         typography = Typography
     ) {
-        // The terminal controls its own system bars. Share the palette without
-        // letting two themes change the window on every navigation.
-        MochiTheme(
-            colors = remember(colorScheme, darkTheme) { colorScheme.toMochiColorScheme(darkTheme) },
-            systemBarAppearance = false,
-            pureBlackDark = amoledMode && darkTheme,
-            content = content
-        )
+        CompositionLocalProvider(LocalAppearance provides theme, content = content)
     }
 }

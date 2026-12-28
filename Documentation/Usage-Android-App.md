@@ -2,44 +2,31 @@
 title: Android app guide
 section: Guides
 order: 1
-desc: Every screen in the Droidspaces Android app: the Home, Containers and Panel tabs, the container menu, the rootfs repository, the terminal, service management and Settings.
-keywords: droidspaces, android, app, guide, containers, panel, terminal, systemd, services, repository, settings, daemon, mode
+desc: Every screen in the Droidspaces Android app: the container list and menu, the rootfs repository, the terminal, service management and Settings.
+keywords: droidspaces, android, app, guide, containers, terminal, systemd, services, repository, settings, daemon, mode
 -->
 
 # Android app guide
 
-The app has three tabs along the bottom, **Home**, **Containers** and **Panel**, and a gear icon in the top right for **Settings**. This page goes through them in that order. If you have not installed a container yet, start with the [installation guide](Installation-Android.md).
-
-## Home
-
-<p align="center">
-  <img src="resources/gallery/01-home.png" width="30%">
-</p>
-
-The state of the backend and the device at a glance. Pull down to refresh.
-
-- **Status card**: **Backend: Installed** with the backend version and a **DAEMON** or **DIRECT** pill for how the backend runs. **Backend: Update available** appears after an app update: tap the card to install the new backend, and running containers keep running. **Backend: Action required** means the backend or its boot module is missing: tap the card to install it.
-- **Containers** and **Running**: how many containers are installed and how many run. Tap one to open that tab.
-- **Kernel**, **SELinux Status**, **Android Version**, **Architecture** and **Supported ABIs**: the device's details.
-- **New to Droidspaces?**: opens the installation guide.
+The app opens on **Containers**. Pull down to refresh. The gear opens [Settings](#settings). If you have not installed a container yet, start with the [installation guide](Installation-Android.md).
 
 ## Containers
 
-<p align="center">
-  <img src="resources/gallery/02-containers.png" width="30%">
-  <img src="resources/gallery/03-container-menu.png" width="30%">
-  <img src="resources/gallery/15-start-logs.png" width="30%">
-</p>
+The status card shows the backend version, operating mode and number of running containers. Tap **Ready** to see the kernel, SELinux status and device details. If root access or kernel support is missing, the card offers the relevant action.
 
-Every installed container, with the buttons to run it. A card shows the name, **RUNNING** or **STOPPED**, the PID while it runs, the hostname, network mode, image size and resource limits, and the options that are turned on.
+Running containers show the first available IP address, CPU, memory and uptime. Stopped ones show the network mode, directory or image storage and whether **Run at Boot** is on.
 
-- **Start**, **Stop** and **Restart**: run the operation and open a log window with the backend's output live. Close it once the operation finishes. **Restart** shows only while the container runs.
-- **View logs**, the page icon next to the state: opens the output of the last operation again.
-- **Tap a running card**: opens its [details](#container-details). Tap a stopped card, or press and hold any card, for its menu.
-- **+**: adds a container, from the **Repository** or **Install from file**.
+Tap **+** at the top to open the **Repository** or **Install from file**. A missing backend or an available backend update has its own installation link above the list.
 
-The menu. Migrate, Resize, Export and Uninstall stop a running container first.
+- Tap the container name to see [details](#container-details), even when it is stopped.
+- **Start** opens the live log. Close it when the operation finishes.
+- **Terminal** opens a shell. **Restore** returns to an existing session.
 
+Tap **⋮** in the row or the details screen for these actions:
+
+- **Restart** and **Stop** appear while the container is running. Both open a live log.
+- **Anland** or **Termux:X11** opens the display the container started with.
+- **View logs** shows the output of the last operation.
 - **Edit Container Configuration**: the same form as at install time. Every setting on it is explained in [container settings](Features.md). Changes apply at the next start.
 - **Migrate to a sparse image**: converts a directory container to an ext4 image file.
 - **Resize the sparse image**: changes the ceiling of an image container. It replaces Migrate on image containers.
@@ -49,7 +36,6 @@ The menu. Migrate, Resize, Export and Uninstall stop a running container first.
 ### Repository
 
 <p align="center">
-  <img src="resources/gallery/04-add-container.png" width="30%">
   <img src="resources/gallery/05-repository.png" width="30%">
 </p>
 
@@ -80,28 +66,12 @@ Picks a `.tar.xz` or `.tar.gz` rootfs archive from the phone's storage. A contai
 
 Name and hostname, then the configuration form, then storage, then a summary. The [installation guide](Installation-Android.md#the-setup-wizard) walks through it, and [container settings](Features.md) explains every toggle.
 
-## Panel
+## Container details
 
-<p align="center">
-  <img src="resources/gallery/09-panel.png" width="30%">
-  <img src="resources/gallery/10-container-details.png" width="30%">
-</p>
+The hostname and saved configuration are available even before you start a container. **Edit Container Configuration** opens the full form. When the container runs, the page also shows uptime, IP addresses, CPU and RAM.
 
-Live stats for the containers that are running: distribution, uptime, IP address, CPU and RAM. With a memory or CPU limit set, usage is shown against the limit.
-
-- **Terminal**: opens a shell in the container. It reads **Restore** when sessions are already open.
-- **Anland** or **Termux:X11**: shows only for a container booted with that display. Tap it to open the container's desktop in the Anland app, or to open Termux:X11. If the app is not installed, a message says so.
-- **Tap anywhere else on the card**: opens the container's details.
-
-### Container details
-
-The cards below, top to bottom.
-
-- **Container Info**: distribution, hostname, uptime, IP address, and CPU and RAM while it runs.
-- **Disk Usage**: used and total space in the image's filesystem. The card refreshes every two seconds while visible. Deleting files frees space inside the image even if the image file on the phone stays the same size.
-- **Available Users**: the user accounts in the rootfs. Pick one and tap **Copy login** to get a `droidspaces enter` command for that user on the clipboard, for use in Termux or any other terminal app.
-- **Terminal**: **Open** for a shell. When sessions are already running, the card says so and **Restore** brings them back.
-- **Anland** and **Termux:X11**: show only for a container booted with that display. **Launch** opens it, the same as the Panel button.
+- **Disk Usage**: used and total space in the image's filesystem. The reading refreshes every two seconds while visible. Deleting files frees space inside the image even if the image file on the phone stays the same size.
+- **Select User**: choose an account and tap **Copy login** to get a `droidspaces enter` command for that user on the clipboard, for use in Termux or any other terminal app.
 - **Systemd**, **OpenWrt**, **OpenRC** or **runit**: the init system found in the container. Tap **Manage** to control its services. **Not Available** means none of the four was found.
 
 ### Managing services
@@ -155,32 +125,35 @@ Tap the menu beside the keyboard button to open **Terminal sessions**.
 ## Settings
 
 <p align="center">
-  <img src="resources/gallery/13-settings.png" width="30%">
   <img src="resources/gallery/14-requirements-check.png" width="30%">
 </p>
 
+**Appearance**
+
+- **Color mode**: follow the **System** or choose **Light** or **Dark**. **Pure black in dark mode** and **High contrast** are separate switches.
+- **Accent Color**: pick a palette or use the eyedropper and drag the hue slider. Android 12 and newer also offer **Use wallpaper colors**.
+- **Container list**: adjust **Row spacing**, **Show IP addresses** and **Show resource and storage details**. These switches affect the list only.
+- **Reset appearance** restores the default palette and list layout.
+
+**Terminal** and **Language** are separate entries in Settings. Terminal fonts and text size have their own controls.
+
 **Backend**
 
+- **Device information**: expand to see backend version and mode, kernel, SELinux status, Android version, architecture and supported ABIs.
 - **Reinstall Backend**: writes the binaries and the boot module again. Your containers and their settings are kept.
 - **Daemon Mode**: on by default. The backend runs as a system daemon started at boot, outside the root shell, which gets past the seccomp filter Magisk and APatch put on root shells. Leave it on; changing it needs a reboot.
 - **Integrate Droidspaces to the system path**: puts `droidspaces` on the `PATH` of every root shell through the boot module, so you can type `droidspaces` instead of `/data/local/Droidspaces/bin/droidspaces`. Needs a reboot. Read the warning on the toggle: on OverlayFS-based module systems it causes a boot loop.
 - **Auto Boot Priority**: the order in which containers with **Run at Boot** start, top to bottom. Drag to reorder. A gateway container goes above the containers that route through it.
 - **Requirements**: lists the kernel options Droidspaces needs, with **Copy** for kernel builders, and **Check Requirements** runs every probe against the running kernel.
 
-**Appearance**
+**About**
 
-- **Language**: the app's language.
-- **Follow System Theme**, **Dark Theme** and **AMOLED Mode**: light or dark, and pure black for OLED screens. **Dark Theme** shows only when **Follow System Theme** is off.
-- **Apply System's Default Color Palette**: Android 12 and newer. With it off, you pick an accent colour.
-- **Terminal**: the terminal settings above.
-
-**Updates**: **Check for app updates** looks for a new release on GitHub when the app opens, and shows it on Home. It is off until you turn it on.
-
-**Debugging**: **Generate a bug report** collects logs and device information into one file to attach to an issue.
+- **Check for app updates** looks for a new release on GitHub when the app opens, and shows it above the container list. It is off until you turn it on.
+- **Generate a bug report** collects logs and device information into one file to attach to an issue.
 
 **Experimental**: **Use the 64-bit backend** appears only when the OS is 32-bit on a 64-bit kernel, and switches to the 64-bit backend and 64-bit rootfs images.
 
-**About**: **About Droidspaces** shows the version, the developer, links to the source and the Telegram channel, and the contributors.
+**About Droidspaces** shows the version, the developer, links to the source and the Telegram channel, and the contributors.
 
 ## Where the data is
 
@@ -189,7 +162,7 @@ Everything the backend creates is under `/data/local/Droidspaces`: the binaries 
 ## If something goes wrong
 
 - **Reinstall Backend** in **Settings** is safe to try first. Your containers stay.
-- **View logs** on a container's card shows the output of its last start or stop. The backend's full log for it is `/data/local/Droidspaces/Logs/<name>/log`, and the daemon's is `Logs/droidspacesd.log`.
+- **View logs** in the **⋮** menu shows the output of its last start or stop. The backend's full log for it is `/data/local/Droidspaces/Logs/<name>/log`, and the daemon's is `Logs/droidspacesd.log`.
 - [Troubleshooting](Troubleshooting.md) goes from the error you see to the fix.
 
 ---

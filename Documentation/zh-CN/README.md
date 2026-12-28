@@ -39,8 +39,8 @@ Droidspaces 在已 root 的 Android 手机或 Linux PC 上，以容器方式运�
 **Android**
 
 1. 从[最新发行版](https://github.com/ravindu644/Droidspaces-OSS/releases/latest)安装 APK，授予 root 权限，打开应用，让它安装后端。它提示时重启。
-2. 打开 **容器** 标签页，点击 **+**，再点 **仓库**。选择一个发行版，点 **下载**，再点 **安装**，然后按向导完成设置。
-3. 点击 **启动**。打开 **面板** 标签页，点 **终端** 即可获得一个 shell。
+2. 点**容器**列表右上角的 **+**，再点 **仓库**。选择一个发行版，点 **下载**，再点 **安装**，然后按向导完成设置。
+3. 点**启动**。启动完成后关掉日志，点同一行的**终端**进入 Shell。
 
 [Android 安装指南](Installation-Android.md)详细介绍了每一步。
 
@@ -52,9 +52,9 @@ Droidspaces 在已 root 的 Android 手机或 Linux PC 上，以容器方式运�
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="../resources/gallery/01-home.png" width="100%"><br>首页</td>
-    <td width="33%" align="center"><img src="../resources/gallery/02-containers.png" width="100%"><br>容器</td>
-    <td width="33%" align="center"><img src="../resources/gallery/09-panel.png" width="100%"><br>面板</td>
+    <td width="33%" align="center"><img src="../resources/gallery/05-repository.png" width="100%"><br>仓库</td>
+    <td width="33%" align="center"><img src="../resources/gallery/17-wizard-config.png" width="100%"><br>容器配置</td>
+    <td width="33%" align="center"><img src="../resources/gallery/11-systemd-services.png" width="100%"><br>服务管理</td>
   </tr>
 </table>
 

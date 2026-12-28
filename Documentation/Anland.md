@@ -93,7 +93,7 @@ On the CLI, enable Anland with `--anland` or the `enable_anland` config key, and
 - **SELinux Permissive:** Leave this off and try Anland with SELinux enforcing first. If Anland cannot start or display anything on your device, you can temporarily enable this option to check for a compatibility issue.
 - **Allow Sandboxing:** Enable this for KDE Plasma and similar desktop environments. It allows user namespaces, which can improve Plasma Wayland responsiveness. This weakens container isolation, so enable it only for containers you trust. Anland does not require privileged mode, `noseccomp`, `nomask` or other privileged options.
 
-Start the container. Once its Anland broker is up, its card on the **Panel** tab shows an **Anland** button, and the container details screen shows an **Anland** card below **Terminal** with a **Launch** button. Either one opens the desktop in the Anland app. The desktop appears after the compositor inside the container starts.
+Start the container. Once its Anland broker is ready, tap **⋮** beside the container and choose **Anland**. The desktop appears after the compositor inside the container starts.
 
 ## More about Anland
 

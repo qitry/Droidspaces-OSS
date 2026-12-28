@@ -328,7 +328,7 @@ for the case where nothing here fits and you have to build something new.
 | `BugReportDialog(onDismiss)` | `ui/component/BugReportDialog.kt` | Bug report capture |
 
 Some dialogs are private to their screen (`UninstallConfirmationDialog` and `SparseSizeDialog`
-in `ui/screen/ContainersScreen.kt`, `UserPickerDialog` in `ui/screen/ContainerTerminalScreen.kt`,
+in `ui/screen/ContainerActionHost.kt`, `UserPickerDialog` in `ui/screen/ContainerTerminalScreen.kt`,
 the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import or copy them.
 
 ### Android: bars, scaffolds, feedback
@@ -339,7 +339,8 @@ the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import 
 | `SaveActionBottomBar(isSaved, isSaving, canSave, onSave, ...)` | `ui/component/SaveActionBottomBar.kt` | A save bar with the save, saving and saved states |
 | `PullToRefreshWrapper(onRefresh) { ... }` | `ui/component/PullToRefreshWrapper.kt` | Any pull to refresh list or tab body |
 | `showSuccess/showError(snackbarHostState, message)` | `ui/util/SnackbarUtils.kt` | All snackbars. Never call `showSnackbar` directly |
-| `FloatingActionButtonMenu` + `ToggleFloatingActionButton` | `ui/screen/ContainersScreen.kt` | A screen with more than one floating action. Copy that block, never stack FABs. See DESIGN.md "Floating action button" |
+| `ListPage`, `ListRule`, `FactRow` | `ui/component/ListPage.kt` | Compact title row, separators and selectable values on the main pages |
+| `ActionSheet` | `ui/screen/ContainerActions.kt` | The add menu and per-container actions |
 
 ### Android: cards and list items
 
@@ -357,11 +358,12 @@ the language and about dialogs in `ui/screen/SettingsScreen.kt`). Do not import 
 | `ToggleCard` | `ui/component/ToggleCard.kt` | A standalone switch card. Inside a group use `SwitchItem` |
 | `DsSlider(value, onValueChange, valueRange, ...)` | `ui/component/DsSlider.kt` | Any slider. Never restyle a raw `Slider` at the call site |
 | `SwitchItem` | `ui/component/SwitchItem.kt` | The switch row inside a `SettingsGroup`. See the duplicates note below |
-| `ContainerCard(container, actions, ...)` + `ContainerCardActions` | `ui/component/ContainerCard.kt` | The expandable container row. Add new actions to `ContainerCardActions`, not as new parameters |
-| `RunningContainerCard(container, onEnter, onTerminalClick, osInfo)` | `ui/component/RunningContainerCard.kt` | Compact running container card on the control panel |
-| `DroidspacesStatusCard(status, version, ...)` + `DroidspacesStatus` | `ui/component/DroidspacesStatusCard.kt` | Backend or module status hero card |
-| `SystemInfoCard`, `ContainerUsersCard`, `HelpCard` | `ui/component/` | Host resource card, container user management, getting started block |
-| `EmptyState(icon, title, description)`, `ErrorState`, `RootUnavailableState` | `ui/component/EmptyState.kt` | Any empty list, backend unavailable state, or missing root state |
+| `ContainerRow` | `ui/screen/ContainersScreen.kt` | A running or stopped container on the home screen |
+| `ContainerButton`, `ContainerMenu` | `ui/screen/ContainerActions.kt` | Primary actions and the menu shared by list and details |
+| `ContainerActionHost` | `ui/screen/ContainerActionHost.kt` | Shared operations, confirmations and log viewer |
+| `RuntimeStatus`, `DeviceFacts` | `ui/component/RuntimeStatus.kt` | Host status, actions and device information |
+| `ContainerUsersCard` | `ui/component/ContainerUsersCard.kt` | Account selection and copying login commands |
+| `EmptyState(icon, title, description)`, `ErrorState` | `ui/component/EmptyState.kt` | Empty lists and errors |
 
 ### Android: status and indicators
 

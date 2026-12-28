@@ -1,71 +1,66 @@
 package com.droidspaces.app.ui.screen
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
-import com.droidspaces.app.util.SystemInfoManager
-import ui.feice.mochi.basic.MochiSwitch
-import ui.feice.mochi.basic.Text as MochiText
-import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
-import ui.feice.mochi.list.MochiListDisclosure
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiBackButton
-import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
-import ui.feice.mochi.theme.MochiTheme
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import android.content.Intent
-import android.net.Uri
-import com.droidspaces.app.ui.component.DsDialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.droidspaces.app.BuildConfig
 import com.droidspaces.app.R
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.droidspaces.app.ui.component.BugReportDialog
+import com.droidspaces.app.ui.component.DeviceFacts
 import com.droidspaces.app.ui.component.DialogCloseButton
 import com.droidspaces.app.ui.component.DialogFooterRow
-import com.droidspaces.app.ui.component.SectionHeader
-import com.droidspaces.app.ui.component.AccentColorPicker
-import com.droidspaces.app.ui.component.BugReportDialog
+import com.droidspaces.app.ui.component.DsDialog
+import com.droidspaces.app.ui.component.FactRow
 import com.droidspaces.app.ui.component.GroupDivider
-import com.droidspaces.app.ui.theme.rememberThemeState
+import com.droidspaces.app.ui.component.ListPage
+import com.droidspaces.app.ui.component.ListRule
+import com.droidspaces.app.ui.component.NavRow
+import com.droidspaces.app.ui.component.SectionHeader
+import com.droidspaces.app.ui.component.SwitchItem
+import com.droidspaces.app.ui.theme.LocalAppearance
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
-import com.droidspaces.app.util.PreferencesManager
-import com.droidspaces.app.util.LocaleHelper
 import com.droidspaces.app.util.ContributorManager
-import android.graphics.BitmapFactory
-import android.util.Base64
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.Image
-import com.droidspaces.app.util.SymlinkInstaller
 import com.droidspaces.app.util.DeviceArch
 import com.droidspaces.app.util.HostCapabilities
+import com.droidspaces.app.util.LocaleHelper
+import com.droidspaces.app.util.PreferencesManager
+import com.droidspaces.app.util.SymlinkInstaller
+import com.droidspaces.app.util.SystemInfoManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +70,7 @@ fun SettingsScreen(
     onNavigateToInstallation: () -> Unit = {},
     onNavigateToRequirements: () -> Unit = {},
     onNavigateToAutoBootPriority: () -> Unit = {},
+    onNavigateToAppearance: () -> Unit = {},
     onNavigateToTerminalAppearance: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -85,17 +81,6 @@ fun SettingsScreen(
     val caps by HostCapabilities.state.collectAsState()
     val autoBootUsable = isRootAvailable && caps?.requirementsMet != false
     val scope = rememberCoroutineScope()
-
-    // Theme state - use reactive theme state holder for instant updates
-    // This eliminates redundant preference reads on every recomposition
-    // ThemeStateHolder uses SharedPreferences listener for efficient updates
-    val themeState = rememberThemeState()
-
-    // Use theme state values directly - no redundant reads
-    val followSystemTheme = themeState.followSystemTheme
-    val darkTheme = themeState.darkTheme
-    val amoledMode = themeState.amoledMode
-    val useDynamicColor = themeState.useDynamicColor
 
     // About dialog state
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -132,78 +117,87 @@ fun SettingsScreen(
             ?: context.getString(R.string.system_default)
     }
     var checkUpdates by remember { mutableStateOf(prefsManager.checkAppUpdates) }
-    ProvideMochiOverscroll {
-        MochiLazyCompactTitleScaffold(
-            title = stringResource(R.string.settings),
-            navigationIcon = { MochiBackButton(onClick = onBack) }
-        ) {
-            item("appearance") {
-                MochiListSection(header = stringResource(R.string.appearance_section)) {
-                    MochiListRow(stringResource(R.string.terminal), onClick = onNavigateToTerminalAppearance, chevron = true)
-                    MochiListRow(stringResource(R.string.language), value = language, onClick = { showLanguageDialog = true })
-                    PreferenceSwitch(R.string.follow_system_theme, followSystemTheme) { prefsManager.followSystemTheme = it }
-                    if (!followSystemTheme) PreferenceSwitch(R.string.dark_theme, darkTheme) { prefsManager.darkTheme = it }
-                    if (followSystemTheme || darkTheme) PreferenceSwitch(R.string.amoled_mode, amoledMode) { prefsManager.amoledMode = it }
-                    if (android.os.Build.VERSION.SDK_INT >= 31) {
-                        PreferenceSwitch(R.string.dynamic_color, useDynamicColor) { prefsManager.useDynamicColor = it }
-                    }
-                    if (!useDynamicColor || android.os.Build.VERSION.SDK_INT < 31) {
-                        AccentColorPicker(
-                            selectedPalette = themeState.themePalette,
-                            isDarkTheme = darkTheme,
-                            onPaletteSelected = { prefsManager.themePalette = it.name }
-                        )
+    val theme = LocalAppearance.current
+    ListPage(stringResource(R.string.settings), onBack) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            NavRow(
+                stringResource(R.string.appearance_section), onNavigateToAppearance, icon = Icons.Default.Palette,
+                value = when {
+                    theme.useDynamicColor -> stringResource(R.string.theme_wallpaper)
+                    theme.customHue != null -> stringResource(R.string.theme_custom)
+                    else -> theme.themePalette.displayName
+                }
+            )
+            NavRow(stringResource(R.string.terminal), onNavigateToTerminalAppearance, icon = Icons.Default.Terminal)
+            NavRow(
+                stringResource(R.string.language), onClick = { showLanguageDialog = true },
+                icon = Icons.Default.Language, value = language, chevron = false
+            )
+            SettingsHeading(R.string.backend_section)
+            Disclosure(R.string.device_info) {
+                val available = appStateViewModel.isBackendAvailable
+                var version by remember { mutableStateOf(prefsManager.cachedDroidspacesVersion) }
+                var mode by remember { mutableStateOf(prefsManager.cachedBackendMode) }
+                LaunchedEffect(available) {
+                    if (available) {
+                        version = SystemInfoManager.getDroidspacesVersion(context)
+                        mode = SystemInfoManager.getBackendMode(context)
                     }
                 }
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    FactRow(R.string.backend_section, if (available) version else stringResource(R.string.backend_not_available))
+                    if (available) FactRow(R.string.host_mode, mode)
+                    DeviceFacts()
+                }
             }
-            item("backend") {
-                MochiListSection(header = stringResource(R.string.backend_section)) {
-                    DeviceInformation(appStateViewModel.isBackendAvailable)
-                    MochiListRow(stringResource(R.string.requirements), onClick = onNavigateToRequirements, chevron = true)
-                    MochiListRow(stringResource(R.string.auto_boot_priority), enabled = autoBootUsable, onClick = onNavigateToAutoBootPriority, chevron = true)
-                    PreferenceSwitch(R.string.daemon_mode, isDaemonModeEnabled, isRootAvailable, R.string.daemon_mode_description) { checked ->
-                        scope.launch { prefsManager.setDaemonModeEnabled(checked) }
-                    }
-                    MochiListRow(stringResource(R.string.reinstall_backend), enabled = isRootAvailable, onClick = onNavigateToInstallation, chevron = true)
-                    var advanced by rememberSaveable { mutableStateOf(false) }
-                    MochiListDisclosure(stringResource(R.string.symlink_integration), advanced, { advanced = it }) {
-                        MochiText(
-                            stringResource(R.string.symlink_integration_description),
-                            modifier = Modifier.padding(16.dp), style = MochiTheme.textStyles.subhead
-                        )
-                        PreferenceSwitch(R.string.symlink_integration, isSymlinkEnabled, appStateViewModel.isBackendAvailable) { checked ->
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) {
-                                    if (checked) SymlinkInstaller.enable() else SymlinkInstaller.disable()
-                                }
-                                if (ok) prefsManager.isSymlinkEnabled = checked
-                            }
+            NavRow(stringResource(R.string.requirements), onNavigateToRequirements)
+            NavRow(stringResource(R.string.auto_boot_priority), onNavigateToAutoBootPriority, enabled = autoBootUsable)
+            SwitchItem(
+                title = stringResource(R.string.daemon_mode), checked = isDaemonModeEnabled, enabled = isRootAvailable,
+                summary = stringResource(R.string.daemon_mode_description)
+            ) { checked -> scope.launch { prefsManager.setDaemonModeEnabled(checked) } }
+            NavRow(stringResource(R.string.reinstall_backend), onNavigateToInstallation, enabled = isRootAvailable)
+            Disclosure(R.string.symlink_integration) {
+                Text(
+                    stringResource(R.string.symlink_integration_description), Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SwitchItem(
+                    title = stringResource(R.string.symlink_integration), checked = isSymlinkEnabled,
+                    enabled = appStateViewModel.isBackendAvailable
+                ) { checked ->
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            if (checked) SymlinkInstaller.enable() else SymlinkInstaller.disable()
                         }
+                        if (ok) prefsManager.isSymlinkEnabled = checked
                     }
                 }
             }
-            if (DeviceArch.is32Bit()) item("experimental") {
-                MochiListSection(header = stringResource(R.string.experimental_section), footer = stringResource(R.string.treat_as_64bit_description)) {
-                    PreferenceSwitch(R.string.treat_as_64bit, treatAs64Bit, isRootAvailable) {
-                        prefsManager.treatAs64Bit = it
-                        appStateViewModel.checkBackendStatus(force = true)
-                    }
+            if (DeviceArch.is32Bit()) {
+                SettingsHeading(R.string.experimental_section)
+                SwitchItem(
+                    title = stringResource(R.string.treat_as_64bit), checked = treatAs64Bit, enabled = isRootAvailable,
+                    summary = stringResource(R.string.treat_as_64bit_description)
+                ) {
+                    prefsManager.treatAs64Bit = it
+                    appStateViewModel.checkBackendStatus(force = true)
                 }
             }
-            item("about") {
-                MochiListSection(header = stringResource(R.string.about_section)) {
-                    PreferenceSwitch(R.string.check_app_updates, checkUpdates, summary = R.string.check_app_updates_description) {
-                        checkUpdates = it
-                        prefsManager.checkAppUpdates = it
-                        appStateViewModel.checkAppUpdate()
-                    }
-                    MochiListRow(stringResource(R.string.help_card_title), onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.help_card_url)))) }
-                    }, chevron = true)
-                    MochiListRow(stringResource(R.string.generate_bug_report), enabled = isRootAvailable, onClick = { showBugReportDialog = true })
-                    MochiListRow(stringResource(R.string.about_droidspaces), value = getAppVersion(context), onClick = { showAboutDialog = true })
-                }
+            SettingsHeading(R.string.about_section)
+            SwitchItem(
+                title = stringResource(R.string.check_app_updates), checked = checkUpdates,
+                summary = stringResource(R.string.check_app_updates_description)
+            ) {
+                checkUpdates = it
+                prefsManager.checkAppUpdates = it
+                appStateViewModel.checkAppUpdate()
             }
+            NavRow(stringResource(R.string.help_card_title), onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.help_card_url)))) }
+            })
+            NavRow(stringResource(R.string.generate_bug_report), onClick = { showBugReportDialog = true }, enabled = isRootAvailable, chevron = false)
+            NavRow(stringResource(R.string.about_droidspaces), onClick = { showAboutDialog = true }, value = getAppVersion(context), chevron = false)
         }
     }
 
@@ -233,43 +227,26 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun PreferenceSwitch(
-    title: Int, checked: Boolean, enabled: Boolean = true, summary: Int? = null,
-    onChange: (Boolean) -> Unit
-) {
-    MochiListRow(
-        title = stringResource(title), subtitle = summary?.let { stringResource(it) },
-        enabled = enabled, role = Role.Switch, toggleableState = ToggleableState(checked),
-        onClick = { onChange(!checked) },
-        trailing = { MochiSwitch(checked, onCheckedChange = onChange, enabled = enabled) }
-    )
+internal fun SettingsHeading(label: Int) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        ListRule()
+        SectionHeader(stringResource(label), Modifier.padding(top = 16.dp))
+    }
 }
 
 @Composable
-private fun DeviceInformation(available: Boolean) {
-    val context = LocalContext.current
+private fun Disclosure(label: Int, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var selinux by remember { mutableStateOf(SystemInfoManager.cachedSelinuxStatus) }
-    var version by remember(available) { mutableStateOf<String?>(null) }
-    var mode by remember(available) { mutableStateOf<String?>(null) }
-    MochiListDisclosure(stringResource(R.string.device_info), expanded, { expanded = it }) {
-        LaunchedEffect(available) {
-            selinux = SystemInfoManager.refreshSELinuxStatus()
-            if (available) {
-                version = SystemInfoManager.getDroidspacesVersion(context)
-                mode = SystemInfoManager.getBackendMode(context)
-            }
-        }
-        MochiListRow(
-            title = stringResource(if (available) R.string.backend_section else R.string.backend_not_available),
-            value = version, subtitle = mode
-        )
-        MochiListRow(stringResource(R.string.kernel), subtitle = SystemInfoManager.kernelVersion)
-        MochiListRow(stringResource(R.string.selinux_status), value = selinux)
-        MochiListRow(stringResource(R.string.android_version), value = SystemInfoManager.androidVersion)
-        MochiListRow(stringResource(R.string.architecture), value = SystemInfoManager.architecture)
-        MochiListRow(stringResource(R.string.supported_abis), subtitle = android.os.Build.SUPPORTED_ABIS.joinToString(", "))
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, label = "disclosure")
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Default.ExpandMore, null, Modifier.rotate(angle))
     }
+    AnimatedVisibility(expanded) { content() }
 }
 
 @Composable
@@ -490,6 +467,3 @@ private fun LanguagePickerDialog(
     
     }
     }
-
-
-

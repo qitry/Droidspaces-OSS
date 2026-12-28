@@ -34,11 +34,11 @@ You need two things.
 6. Read the result. "Droidspaces backend installed successfully" means your kernel passed the probe. If it says the kernel has no Droidspaces support, go to the [kernel configuration guide](Kernel-Configuration.md) before continuing.
 7. Reboot when the app asks. The reboot applies the SELinux rules the backend needs and starts the daemon.
 
-After the reboot, on a supported kernel, the **Home** tab shows "Backend: Installed" with a "DAEMON" chip, and your kernel version, SELinux status and architecture underneath.
+After rebooting, the status card above the list shows the backend version and mode. Tap **Ready** for device details.
 
 ## Step 2: Install a container
 
-Open the **Containers** tab and tap **+**. You get two choices.
+Tap **+** at the top of **Containers**. You get two choices.
 
 ### From the repository
 
@@ -66,13 +66,13 @@ The app validates the archive, extracts it and applies a set of fixes that every
 
 ## Step 3: Start it and get a shell
 
-1. On the **Containers** tab, tap **Start** on the new container. A log window opens and shows the boot as it happens. Close it once the boot is done, and the card shows "RUNNING" and the container's PID.
-2. Open the **Panel** tab. Running containers appear here with their uptime, IP address, CPU and RAM.
-3. Tap **Terminal** on the card, pick a user, and you are in.
+1. Tap **Start** next to the new container. Close the live log once the boot finishes.
+2. Tap **Terminal** in the same row to open a shell, or **Restore** to resume an existing session.
+3. Tap the container name for uptime, IP addresses, CPU and RAM usage.
 
 The terminal keeps running in the background when you leave the screen, so you can come back to the same session later.
 
-If you prefer Termux or another terminal app, tap the container's card on the **Panel** tab to open its details, pick a user under **Available Users** and tap **Copy login**. Paste the command into a root shell.
+If you prefer Termux or another terminal app, tap the container name, choose an account under **Select User** and tap **Copy login**. Paste the command into a root shell.
 
 ## Checking requirements later
 

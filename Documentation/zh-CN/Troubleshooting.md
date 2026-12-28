@@ -125,7 +125,7 @@ dumpsys connectivity | sed 's/}}/\n/g' | grep 'InterfaceName: wlan0' | grep -o '
 ## 获取帮助
 
 1. 运行 `droidspaces check`，记下所有标记为缺失的项。
-2. 查看容器日志：App 中容器卡片上的日志图标，或工作目录中的 `Logs/<name>/`。
+2. 点容器旁的 **⋮**，选择**查看日志**，或打开工作目录中的 `Logs/<name>/`。
 3. 在 CLI 上，用 `--foreground` 启动，以便在终端里观察启动过程。
 4. 在 App 的 **设置** 中，**生成错误报告** 会把日志和设备信息收集到一个文件中。
 5. 在 [Telegram 频道](https://t.me/Droidspaces)提问，或附上该文件开一个 [GitHub issue](https://github.com/ravindu644/Droidspaces-OSS/issues)。

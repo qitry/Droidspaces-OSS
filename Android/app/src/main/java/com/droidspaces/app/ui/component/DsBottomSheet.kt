@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -22,20 +22,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
-import androidx.compose.material3.SheetState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.ui.util.rememberClearFocus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * The sheet an "add" action opens: a title, a short form and a footer, over the
@@ -54,9 +55,9 @@ import com.droidspaces.app.ui.util.rememberClearFocus
 fun DsBottomSheet(
     onDismiss: () -> Unit,
     title: String,
-    footer: @Composable SheetCloser.() -> Unit,
-    titleAction: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    footer: (@Composable SheetCloser.() -> Unit)? = null,
+    titleAction: (@Composable SheetCloser.() -> Unit)? = null,
+    content: @Composable ColumnScope.(SheetCloser) -> Unit,
 ) {
     StandardMotion {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -92,17 +93,17 @@ fun DsBottomSheet(
                     Text(
                         title,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    titleAction?.invoke()
+                    titleAction?.invoke(closer)
                 }
                 Column(
                     modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    content = content
-                )
-                closer.footer()
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) { content(closer) }
+                footer?.invoke(closer)
             }
         }
     }
@@ -125,7 +126,14 @@ class SheetCloser internal constructor(private val scope: CoroutineScope, privat
     fun close(then: () -> Unit) {
         if (closing) return
         closing = true
-        scope.launch { state.hide() }.invokeOnCompletion { then() }
+        scope.launch {
+            try {
+                state.hide()
+                if (!state.isVisible) then()
+            } finally {
+                closing = false
+            }
+        }
     }
 }
 

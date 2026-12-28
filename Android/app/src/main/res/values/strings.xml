@@ -783,4 +783,30 @@
     <string name="upstream_max">Up to %1$d interfaces. Untick one to add another.</string>
     <string name="bind_path_separator">Paths cannot contain , or :</string>
     <string name="keep_editing">Keep editing</string>
+
+    <string name="host_ready">Ready</string>
+    <string name="host_daemon">Daemon</string>
+    <string name="host_direct">Direct</string>
+    <string name="host_counts">%1$d of %2$d running</string>
+    <string name="host_version">Backend %1$s</string>
+    <string name="host_mode">Backend mode</string>
+    <string name="status_pending">Checking status…</string>
+    <string name="home_cpu">CPU %1$.1f%%</string>
+    <string name="home_memory">RAM %1$s</string>
+    <string name="home_image">%1$d GB image</string>
+    <string name="home_network">Network: %1$s</string>
+    <string name="theme_mode">Color mode</string>
+    <string name="theme_auto">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_black">Pure black in dark mode</string>
+    <string name="theme_wallpaper">Use wallpaper colors</string>
+    <string name="theme_contrast">High contrast</string>
+    <string name="theme_custom">Custom color</string>
+    <string name="theme_hue">Hue</string>
+    <string name="theme_reset">Reset appearance</string>
+    <string name="home_details">Show resource and storage details</string>
+    <string name="home_ip">Show IP addresses</string>
+    <string name="home_list">Container list</string>
+    <string name="home_spacing">Row spacing</string>
 </resources>

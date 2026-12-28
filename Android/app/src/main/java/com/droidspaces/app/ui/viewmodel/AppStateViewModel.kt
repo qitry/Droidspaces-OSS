@@ -21,6 +21,7 @@ import com.droidspaces.app.util.RootStatus
 import com.droidspaces.app.util.SymlinkInstaller
 import com.droidspaces.app.util.SystemInfoManager
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -66,7 +67,7 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
 
     // Root access status - initialize with cached status
     var rootStatus: RootStatus by mutableStateOf(
-        if (prefsManager.rootAvailable) RootStatus.Granted else RootStatus.Denied
+        if (prefsManager.rootAvailable) RootStatus.Granted else RootStatus.Checking
     )
         private set
 
@@ -84,6 +85,15 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         private set
     var installRebootRecommended by mutableStateOf(false)
         private set
+
+    /** A pull must use the new permission and backend state before scanning containers. */
+    suspend fun refreshHost() {
+        checkRootStatus().join()
+        if (isRootAvailable) {
+            checkBackendStatus(force = true)
+            refreshJob?.join()
+        }
+    }
 
     fun checkBackendStatus(force: Boolean = false) {
         if (hasCompletedInitialCheck && !force) return
@@ -121,6 +131,8 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
                 // Only cache non-Checking statuses to prevent UI glitches
                 if (finalStatus != DroidspacesBackendStatus.Checking)
                     prefsManager.cachedBackendStatus = finalStatus.name
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (previousStatus != DroidspacesBackendStatus.NotInstalled) {
                     backendStatus = DroidspacesBackendStatus.NotInstalled
@@ -256,13 +268,10 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
     /**
      * Check root access status.
      */
-    fun checkRootStatus() {
-        viewModelScope.launch {
-            rootStatus = withContext(Dispatchers.IO) {
-                RootChecker.checkRootAccess()
-            }
-            prefsManager.rootAvailable = rootStatus == RootStatus.Granted
-        }
+    private fun checkRootStatus(): Job = viewModelScope.launch {
+        if (!isRootAvailable) rootStatus = RootStatus.Checking
+        rootStatus = RootChecker.checkRootAccess()
+        prefsManager.rootAvailable = rootStatus == RootStatus.Granted
     }
 
     /**
@@ -293,4 +302,3 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
         checkAppUpdate()
     }
 }
-

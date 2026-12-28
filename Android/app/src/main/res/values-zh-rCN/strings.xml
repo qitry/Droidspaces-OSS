@@ -684,4 +684,30 @@
     <string name="toggle_run_at_boot">切换开机自启动状态</string>
     <string name="termux_x11_option">Termux:X11</string>
     <string name="launch_x11_description">在 Termux:X11 应用中显示 X11 桌面</string>
+
+    <string name="host_ready">运行正常</string>
+    <string name="host_daemon">守护进程</string>
+    <string name="host_direct">直接运行</string>
+    <string name="host_counts">%2$d 个容器，%1$d 个运行中</string>
+    <string name="host_version">后端 %1$s</string>
+    <string name="host_mode">运行模式</string>
+    <string name="status_pending">正在读取状态…</string>
+    <string name="home_cpu">CPU %1$.1f%%</string>
+    <string name="home_memory">内存 %1$s</string>
+    <string name="home_image">%1$d GB 镜像</string>
+    <string name="home_network">网络：%1$s</string>
+    <string name="theme_mode">明暗模式</string>
+    <string name="theme_auto">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="theme_black">深色时使用纯黑背景</string>
+    <string name="theme_wallpaper">从壁纸取色</string>
+    <string name="theme_contrast">增强对比度</string>
+    <string name="theme_custom">自定义颜色</string>
+    <string name="theme_hue">色相</string>
+    <string name="theme_reset">恢复默认外观</string>
+    <string name="home_details">显示资源和存储信息</string>
+    <string name="home_ip">显示 IP 地址</string>
+    <string name="home_list">容器列表</string>
+    <string name="home_spacing">行间留白</string>
 </resources>

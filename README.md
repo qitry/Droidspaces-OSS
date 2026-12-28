@@ -37,8 +37,8 @@ Droidspaces runs full Linux distributions as containers on a rooted Android phon
 **Android**
 
 1. Install the APK from the [latest release](https://github.com/ravindu644/Droidspaces-OSS/releases/latest), grant root, open it, and let it install the backend. Reboot when it asks.
-2. Open the **Containers** tab, tap **+**, then **Repository**. Pick a distribution, tap **Download**, then **Install**, and walk through the setup.
-3. Tap **Start**. Open the **Panel** tab and tap **Terminal** to get a shell.
+2. Tap **+** at the top of **Containers**, then **Repository**. Pick a distribution, tap **Download**, then **Install**, and walk through the setup.
+3. Tap **Start**. Close the log when startup finishes, then tap **Terminal** in the same row.
 
 The [Android installation guide](Documentation/Installation-Android.md) covers each step in detail.
 
@@ -50,9 +50,9 @@ The [Linux installation guide](Documentation/Installation-Linux.md) shows how to
 
 <table>
   <tr>
-    <td width="33%" align="center"><img src="Documentation/resources/gallery/01-home.png" width="100%"><br>Home</td>
-    <td width="33%" align="center"><img src="Documentation/resources/gallery/02-containers.png" width="100%"><br>Containers</td>
-    <td width="33%" align="center"><img src="Documentation/resources/gallery/09-panel.png" width="100%"><br>Panel</td>
+    <td width="33%" align="center"><img src="Documentation/resources/gallery/05-repository.png" width="100%"><br>Repository</td>
+    <td width="33%" align="center"><img src="Documentation/resources/gallery/17-wizard-config.png" width="100%"><br>Configuration</td>
+    <td width="33%" align="center"><img src="Documentation/resources/gallery/11-systemd-services.png" width="100%"><br>Services</td>
   </tr>
 </table>
 

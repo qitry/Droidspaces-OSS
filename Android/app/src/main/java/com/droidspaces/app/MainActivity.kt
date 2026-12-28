@@ -8,12 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.droidspaces.app.service.RootfsDownloadService
 import com.droidspaces.app.ui.component.rememberPermissionRequest
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +23,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.droidspaces.app.ui.navigation.DroidspacesNavigation
 import com.droidspaces.app.ui.theme.DroidspacesTheme
-import com.droidspaces.app.ui.theme.rememberThemeState
 
 class MainActivity : AppCompatActivity() {
 
@@ -61,7 +58,7 @@ class MainActivity : AppCompatActivity() {
 
         // Render UI immediately - no blocking operations
         setContent {
-            ThemeWrapper {
+            DroidspacesTheme {
                 // Samsung's SecFgsManagerController suppresses FGS notifications from apps without
                 // POST_NOTIFICATIONS, strips ONGOING, and then TerminalSessionService gets killed and
                 // its binder cycles null/non-null into a crash loop. Asking up front breaks that cycle.
@@ -117,20 +114,5 @@ class MainActivity : AppCompatActivity() {
                 ?: "containers"
             else -> pendingShortcut
         }
-    }
-}
-
-@Composable
-private fun ThemeWrapper(content: @Composable () -> Unit) {
-    // Use reactive theme state that updates instantly when preferences change
-    val themeState = rememberThemeState()
-
-    DroidspacesTheme(
-        darkTheme = themeState.darkTheme,
-        dynamicColor = themeState.useDynamicColor,
-        amoledMode = themeState.amoledMode,
-        themePalette = themeState.themePalette
-    ) {
-        content()
     }
 }
