@@ -1,6 +1,7 @@
 package com.termux.view;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -15,6 +16,8 @@ import android.graphics.Typeface;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -30,6 +33,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 public final class TerminalRendererTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -70,7 +75,7 @@ public final class TerminalRendererTest {
         }
     }
 
-    @Test public void hardwareRowsFollowScrollAndInPlaceChanges() {
+    @Test public void hardwareRowsFollowScrollAndInPlaceChanges() throws InterruptedException {
         if (Build.VERSION.SDK_INT < 29) return;
         TerminalRenderer renderer = new TerminalRenderer(context, 23, font);
         int w = renderer.mFontWidth, h = renderer.mFontLineSpacing;
@@ -79,6 +84,9 @@ public final class TerminalRendererTest {
         RenderNode root = new RenderNode("scroll");
         root.setPosition(0, 0, 16 * w, 4 * h);
         try (ImageReader reader = ImageReader.newInstance(16 * w, 4 * h, PixelFormat.RGBA_8888, 2)) {
+            // Presenting a frame can finish before ImageReader has queued it.
+            Semaphore frames = new Semaphore(0);
+            reader.setOnImageAvailableListener(r -> frames.release(), new Handler(Looper.getMainLooper()));
             HardwareRenderer gpu = new HardwareRenderer();
             try {
                 gpu.setSurface(reader.getSurface());
@@ -86,8 +94,11 @@ public final class TerminalRendererTest {
                 for (int top : new int[]{0, -1, 0}) {
                     renderer.render(emulator, root.beginRecording(), top, -1, -1, -1, -1);
                     root.endRecording();
-                    gpu.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+                    int result = gpu.createRenderRequest().setWaitForPresent(true).syncAndDraw();
+                    assertTrue("No frame for top=" + top + ", draw result=" + result,
+                        frames.tryAcquire(5, TimeUnit.SECONDS));
                     try (Image image = reader.acquireNextImage()) {
+                        assertNotNull(image);
                         Image.Plane plane = image.getPlanes()[0];
                         for (int row = 0; row < 4; row++) {
                             int offset = (row * h + h / 2) * plane.getRowStride() + w / 2 * plane.getPixelStride();
