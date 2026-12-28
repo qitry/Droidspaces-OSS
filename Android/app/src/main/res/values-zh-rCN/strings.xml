@@ -320,8 +320,8 @@
     <string name="feat_autoboot_desc">支持开机自动启动容器，即使在屏幕锁定且数据尚未解密的状态下依然有效。</string>
     <string name="backend_attention_required">后端：待处理</string>
     <string name="tap_to_fix_system">点击修复系统配置</string>
-    <string name="kernel_requirements_nongki">non-GKI 内核要求（版本 &lt;=4.19）</string>
-    <string name="kernel_requirements_gki">GKI 内核要求（版本 &gt;=5.4）</string>
+    <string name="kernel_requirements_nongki">非 GKI 内核要求（≤4.19）</string>
+    <string name="kernel_requirements_gki">GKI 内核要求（≥5.4）</string>
     <string name="guide">指南</string>
     <string name="gpu_option">GPU</string>
     <string name="selinux_permissive_option">SELinux 宽容模式</string>

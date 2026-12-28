@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
@@ -62,25 +61,23 @@ internal fun ListRule() {
     HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f))
 }
 
-/** Wide values get their own line so an address or kernel release can be copied in full. */
 @Composable
 internal fun FactRow(label: Int, value: String?, modifier: Modifier = Modifier) {
-    val text = value ?: stringResource(R.string.not_available)
-    val field = modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 12.dp)
     val style = MaterialTheme.typography.bodyMedium
-    val key = stringResource(label)
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
-    if (isCompactWidth() || text.length > 22) {
-        Column(field, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(key, style = style, color = color)
-            SelectionContainer { Text(text, style = style, fontWeight = FontWeight.SemiBold) }
-        }
-    } else {
-        Row(field, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(key, Modifier.weight(1f), style = style, color = color)
-            SelectionContainer(Modifier.weight(1.4f)) {
-                Text(text, Modifier.fillMaxWidth(), style = style, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
-            }
+    // Read-only facts need less space than a tappable settings row. Flow the whole value
+    // to the next line when needed, where it can use the full width and still be copied.
+    FlowRow(
+        modifier.fillMaxWidth().padding(4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(label), Modifier.padding(end = 8.dp),
+            style = style, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SelectionContainer {
+            Text(value ?: stringResource(R.string.not_available), style = style, fontWeight = FontWeight.SemiBold)
         }
     }
 }

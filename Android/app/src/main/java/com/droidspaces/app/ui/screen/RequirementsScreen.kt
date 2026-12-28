@@ -28,12 +28,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import com.droidspaces.app.ui.theme.JetBrainsMono
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.BorderStroke
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.DsSnackbarHost
+import com.droidspaces.app.ui.component.screenGutter
 import com.droidspaces.app.ui.component.TerminalDialog
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.util.Constants
@@ -102,8 +101,8 @@ fun RequirementsScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .padding(horizontal = screenGutter(), vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Termux Requirements Section
                 ExpandableKernelRequirementsSection(
@@ -389,19 +388,21 @@ private fun ExpandableKernelRequirementsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = { isExpanded = !isExpanded })
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = title,
+                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
                 Icon(
                     imageVector = Icons.Default.ExpandMore,
                     contentDescription = null,
-                    modifier = Modifier.rotate(rotationAngle),
+                    modifier = Modifier.size(20.dp).rotate(rotationAngle),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -410,7 +411,7 @@ private fun ExpandableKernelRequirementsSection(
             if (isExpanded) {
                 CodeBox(
                     code = code,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                     guideUrl = guideUrl,
                     snackbarHostState = snackbarHostState
                 )
@@ -431,69 +432,39 @@ private fun CodeBox(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val horizontalScrollState = rememberScrollState()
-
-    Surface(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest, // Level up for depth
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Text(
+            text = code,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
+            color = MaterialTheme.colorScheme.onSurface,
+            softWrap = false,
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            // Code content - no word wrap, horizontal scrolling
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(horizontalScrollState)
-            ) {
-                Text(
-                    text = code,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMono),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    softWrap = false, // No word wrap - allows horizontal scrolling
-                    modifier = Modifier.wrapContentWidth() // Allow text to be as wide as needed
-                )
-            }
-
-            // Copy button - matching "Copy login" button style
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (guideUrl != null) {
-                    TextButton(
-                        onClick = {
-                            try {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(guideUrl))
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Failed to open link", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = context.getString(R.string.guide),
-                            fontWeight = FontWeight.SemiBold
-                        )
+            if (guideUrl != null) {
+                TextButton(onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(guideUrl)))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Failed to open link", Toast.LENGTH_SHORT).show()
                     }
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(context.getString(R.string.guide), fontWeight = FontWeight.SemiBold)
                 }
-
-                CardButton(context.getString(R.string.copy), Icons.Default.ContentCopy) {
-                    val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.kernel_requirements), code))
-                    scope.showSuccess(snackbarHostState, context.getString(R.string.kernel_requirements_copied))
-                }
+            }
+            CardButton(context.getString(R.string.copy), Icons.Default.ContentCopy) {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.kernel_requirements), code))
+                scope.showSuccess(snackbarHostState, context.getString(R.string.kernel_requirements_copied))
             }
         }
     }
