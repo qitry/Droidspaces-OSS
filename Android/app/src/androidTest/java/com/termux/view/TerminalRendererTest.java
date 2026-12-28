@@ -167,7 +167,9 @@ public final class TerminalRendererTest {
             + "  \033[32mM\033[0m  \ue738 TerminalRenderer.java\r\n"
             + "  \033[32mM\033[0m  \uf031 symbols_nerd_font_mono.ttf\r\n\r\n"
             + "  \u250c\u2500\u252c\u2500\u2510  \u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588  \u2591\u2592\u2593\u2588  \ue0b6\u2588\ue0b4  \uf013  \uf121  \uf418  \uf0e7  \uf17c  \udb80\udc04\r\n"
-            + "  \u2514\u2500\u2534\u2500\u2518  \u7ec8\u7aef\u6e32\u67d3  cafe\u0301  \ud83d\ude03 \ud83d\udc69\u200d\ud83d\udcbb \ud83c\uddfa\ud83c\uddf8 \u2764\ufe0f  \033[1mBold\033[0;3m Italic\033[0m\r\n\r\n " + prompt);
+            + "  \u2514\u2500\u2534\u2500\u2518  \u7ec8\u7aef\u6e32\u67d3  cafe\u0301  \ud83d\ude03 \ud83d\udc69\u200d\ud83d\udcbb \ud83c\uddfa\ud83c\uddf8 \u2764\ufe0f  \033[1mBold\033[0;3m Italic\033[0m\r\n"
+            + "\033[3m%W  100%\033[0;44m \033[0m  \033[3m终端（只读），\033[0m  \033[1;3mBold Italic W\033[0;7m \033[0m"
+            + "\033[54G\033[3m%XYW\033[0m\r\n " + prompt + "\033[3mVIEW");
         emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff151921;
         Bitmap terminal = render(renderer, emulator);
         // Keep the small type at device resolution. Scaling the 30 px preview hides rasterization issues.
@@ -189,7 +191,7 @@ public final class TerminalRendererTest {
                 "\033[?25l " + size + "  " + sample + "\r\n"
                 + "     \033[1m" + sample + "\033[0m\r\n"
                 + "     文件（只读）、目录【缓存】《说明》？\r\n"
-                + "     \033[7m中文，标点。\033[0m  A中文B | CPU 100%  \uf120");
+                + "     \033[7m中文，标点。\033[0m  A\033[3m中文\033[0mB | \033[3mCPU 100%\033[0;7m \033[0m \uf120  \033[1;3m%W\033[0;7m \033[0m");
             int half = terminal.getWidth() / 2;
             for (int side = 0; side < 2; side++) {
                 paragraph.mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = side == 0 ? Color.WHITE : Color.BLACK;

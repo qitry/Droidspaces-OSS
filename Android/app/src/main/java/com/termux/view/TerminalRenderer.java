@@ -25,6 +25,8 @@ public final class TerminalRenderer {
     private final Paint fallback = new Paint();
     private final Paint fill = new Paint(0);
     private final Rect bounds = new Rect();
+    // The same code point can use the scaled grid paint or the unscaled fallback.
+    private static final int GRID_PAINT = 4;
     private final int[] glyphKeys = new int[512];
     private final Rect[] glyphBounds = new Rect[glyphKeys.length];
     private final CellGraphics graphics = new CellGraphics();
@@ -62,11 +64,11 @@ public final class TerminalRenderer {
             paint.setTypeface(mTypeface);
             paint.setTextSize(em);
             paint.setHinting(Paint.HINTING_ON);
-            paint.setTextAlign(Paint.Align.CENTER);
             if ((style & Typeface.ITALIC) != 0) {
-                // Leave room for the slant at both edges of the double cell.
                 paint.setTextSkewX(-0.12f);
                 paint.setTextScaleX(0.9f);
+            } else {
+                paint.setTextAlign(Paint.Align.CENTER);
             }
             if ((style & Typeface.BOLD) != 0) {
                 // Android often synthesizes bold from the only CJK face. A full
@@ -187,13 +189,7 @@ public final class TerminalRenderer {
                         | (((fg >> 8) & 255) * 2 / 3 << 8) | (fg & 255) * 2 / 3;
                 }
                 if (ascii) {
-                    int last = next;
-                    while (last > i && text[last - 1] == ' ') last--;
-                    if (last > i) {
-                        Paint paint = faces[face];
-                        paint.setColor(fg);
-                        canvas.drawTextRun(text, i, last - i, i, last - i, left, y + baseline, false, paint);
-                    }
+                    drawAscii(canvas, text, i, next, left, y + baseline, face, fg);
                 } else if (next - i != 1 || !graphics.draw(canvas, text[i], left, y, right, bottom, fg)) {
                     drawCluster(canvas, text, i, next, left, y, right, bottom, face, fg);
                 }
@@ -224,9 +220,73 @@ public final class TerminalRenderer {
         return i + 1 == limit || text[i + 1] < 0x300 || WcWidth.width(Character.codePointAt(text, i + 1, limit)) > 0;
     }
 
+    private void drawAscii(Canvas canvas, char[] text, int start, int runEnd,
+                           int left, int base, int face, int color) {
+        int end = runEnd;
+        while (end > start && text[end - 1] == ' ') end--;
+        if (end == start) return;
+        Paint paint = faces[face];
+        paint.setColor(color);
+        // Only the two exposed ends can hit a row edge, a cursor or another run's
+        // background. Let the font keep its natural overhang inside the run.
+        if ((face & Typeface.ITALIC) != 0 || mTypeface.isItalic()) {
+            Rect first = measure(paint, text, start, 1, text[start], face | GRID_PAINT);
+            if (first.left < 0) {
+                drawFitted(canvas, paint, text, start, 1, first, left, base, mFontWidth, 0);
+                start++;
+                left += mFontWidth;
+            }
+            if (start < end && end == runEnd) {
+                Rect last = measure(paint, text, end - 1, 1, text[end - 1], face | GRID_PAINT);
+                if (last.right > mFontWidth) {
+                    end--;
+                    drawFitted(canvas, paint, text, end, 1, last,
+                        left + (end - start) * mFontWidth, base, mFontWidth, 0);
+                }
+            }
+        }
+        if (start < end) canvas.drawTextRun(text, start, end - start, start, end - start, left, base, false, paint);
+    }
+
+    private static void drawFitted(Canvas canvas, Paint paint, char[] text, int start, int count,
+                                   Rect ink, int left, int base, int width, float offset) {
+        // Use the opposite bearing first. Only ink wider than the cell needs
+        // compression. Keep the height and baseline shared with the rest of the row.
+        if (ink.isEmpty()) return;
+        float pad = paint.getStyle() == Paint.Style.FILL ? 0 : paint.getStrokeWidth() * 0.5f;
+        float scale = Math.min(1f, width / (ink.width() + 2 * pad));
+        float x = Math.max((pad - ink.left) * scale, Math.min(offset, width - (ink.right + pad) * scale));
+        if (scale == 1f) {
+            canvas.drawTextRun(text, start, count, start, count, left + x, base, false, paint);
+            return;
+        }
+        int save = canvas.save();
+        canvas.translate(left + x, base);
+        canvas.scale(scale, 1f);
+        canvas.drawTextRun(text, start, count, start, count, 0, 0, false, paint);
+        canvas.restoreToCount(save);
+    }
+
+    private Rect measure(Paint paint, char[] text, int start, int count, int cp, int face) {
+        // Never cache a sequence by its base character.
+        if (count != Character.charCount(cp)) {
+            paint.getTextBounds(text, start, count, bounds);
+            return bounds;
+        }
+        int key = (cp << 3) | face;
+        int slot = (cp ^ (cp >>> 9) ^ face) & (glyphKeys.length - 1);
+        if (glyphBounds[slot] == null) glyphBounds[slot] = new Rect();
+        if (glyphKeys[slot] != key) {
+            paint.getTextBounds(text, start, count, glyphBounds[slot]);
+            glyphKeys[slot] = key;
+        }
+        return glyphBounds[slot];
+    }
+
     private void drawCluster(Canvas canvas, char[] text, int start, int end, int left, int top,
                              int right, int bottom, int face, int color) {
         int cp = Character.codePointAt(text, start, end);
+        int count = end - start;
         boolean emoji = TerminalCluster.isEmoji(text, start, end);
         if (!emoji && right - left == 2 * mFontWidth && isCjk(cp)) {
             // Center the advance, not the ink: （ and ） have opposite bearings,
@@ -237,9 +297,15 @@ public final class TerminalRenderer {
             paint.setColor(color);
             int save = canvas.save();
             canvas.clipRect(left, top, right, bottom);
-            int shift = Math.round(paint.getTextSkewX() * (cjkBaseline - mFontLineSpacing * 0.5f));
-            canvas.drawTextRun(text, start, end - start, start, end - start,
-                left + mFontWidth + shift, top + cjkBaseline, false, paint);
+            if ((face & Typeface.ITALIC) != 0) {
+                float shift = paint.getTextSkewX() * (cjkBaseline - mFontLineSpacing * 0.5f);
+                float origin = mFontWidth + shift - paint.measureText(text, start, count) * 0.5f;
+                Rect ink = measure(paint, text, start, count, cp, face | GRID_PAINT);
+                drawFitted(canvas, paint, text, start, count, ink, left, top + cjkBaseline, right - left, origin);
+            } else {
+                canvas.drawTextRun(text, start, count, start, count,
+                    left + mFontWidth, top + cjkBaseline, false, paint);
+            }
             canvas.restoreToCount(save);
             return;
         }
@@ -249,20 +315,7 @@ public final class TerminalRenderer {
         Paint paint = fallback;
         paint.setTypeface(resolved);
         paint.setColor(color);
-        int count = end - start;
-        // Repeated single glyphs are common in TUI menus. Never key a sequence by its base.
-        if (count == Character.charCount(cp)) {
-            int key = (cp << 2) | face;
-            int slot = (cp ^ (cp >>> 9) ^ face) & (glyphKeys.length - 1);
-            if (glyphBounds[slot] == null) glyphBounds[slot] = new Rect();
-            if (glyphKeys[slot] != key) {
-                paint.getTextBounds(text, start, count, glyphBounds[slot]);
-                glyphKeys[slot] = key;
-            }
-            bounds.set(glyphBounds[slot]);
-        } else {
-            paint.getTextBounds(text, start, count, bounds);
-        }
+        Rect bounds = measure(paint, text, start, count, cp, face);
         if (bounds.isEmpty()) return;
         // Icons and emoji can have very different advances from their terminal width.
         float scale = Math.min(1f, Math.min((float) (right - left) / bounds.width(),
@@ -272,7 +325,8 @@ public final class TerminalRenderer {
             : Math.max(top - bounds.top * scale, Math.min(top + baseline, bottom - bounds.bottom * scale));
         int save = canvas.save();
         canvas.clipRect(left, top, right, bottom);
-        canvas.translate(Math.round(x), Math.round(y));
+        // Rounding a scaled origin can push the outer stroke back past the clip.
+        canvas.translate(scale < 1f ? x : Math.round(x), scale < 1f ? y : Math.round(y));
         if (scale < 1f) canvas.scale(scale, scale);
         canvas.drawTextRun(text, start, count, start, count, 0, 0, false, paint);
         canvas.restoreToCount(save);
