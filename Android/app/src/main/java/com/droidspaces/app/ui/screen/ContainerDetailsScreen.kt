@@ -41,7 +41,6 @@ import com.droidspaces.app.service.TerminalSessionService
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -72,14 +71,6 @@ fun ContainerDetailsScreen(
 
     // Init system state - detect systemd first, then OpenWrt/procd, then OpenRC
     var initSystemState by remember { mutableStateOf<InitSystemCardState>(InitSystemCardState.Checking) }
-
-    // Disk usage of the sparse rootfs.img (only relevant for sparse-image containers).
-    // Seed from the in-memory cache so a re-opened screen paints instantly.
-    var diskUsage by remember {
-        mutableStateOf(
-            if (container.useSparseImage) ContainerDiskUsageManager.getCached(container.rootfsPath) else null
-        )
-    }
 
     // Seeded from the cache; null keeps the users card on its loader until the probe answers
     var users by remember { mutableStateOf(ContainerUsersManager.getCachedUsers(container.name)) }
@@ -127,15 +118,6 @@ fun ContainerDetailsScreen(
                 }
                 delay(2000)
             }
-        }
-    }
-
-    // Disk-usage footprint - computed once when the screen opens (the sparse image's
-    // footprint changes slowly, so a snapshot is enough). Runs in its own effect so the
-    // first reading isn't blocked behind the heavier OS-info shell calls above.
-    if (container.useSparseImage) {
-        LaunchedEffect(container.name) {
-            ContainerDiskUsageManager.getUsage(container.rootfsPath)?.let { diskUsage = it }
         }
     }
 
@@ -229,10 +211,9 @@ fun ContainerDetailsScreen(
                 }
             }
 
-            // Disk Usage Card - only for sparse-image containers (shows rootfs.img footprint)
             if (container.useSparseImage) {
                 item(key = "diskusage_${container.name}") {
-                    SparseDiskUsageCard(usage = diskUsage)
+                    SparseDiskUsageCard(container)
                 }
             }
 
@@ -393,8 +374,23 @@ private fun TerminalCard(containerName: String, onOpenTerminal: () -> Unit) {
 }
 
 @Composable
-private fun SparseDiskUsageCard(usage: ContainerDiskUsageManager.DiskUsage?) {
+private fun SparseDiskUsageCard(container: ContainerInfo) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var usage by remember(container.rootfsPath) {
+        mutableStateOf(ContainerDiskUsageManager.getCached(container.rootfsPath))
+    }
+    var loading by remember(container.rootfsPath) { mutableStateOf(true) }
+    LaunchedEffect(lifecycle, container.name, container.rootfsPath) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                usage = ContainerDiskUsageManager.getUsage(container)
+                loading = false
+                delay(2000)
+            }
+        }
+    }
+
     val fraction = usage?.let {
         if (it.totalBytes > 0L) (it.usedBytes.toFloat() / it.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
     } ?: 0f
@@ -407,8 +403,12 @@ private fun SparseDiskUsageCard(usage: ContainerDiskUsageManager.DiskUsage?) {
         icon = painterResource(R.drawable.ic_disk),
         title = context.getString(R.string.disk_usage),
         description = usage?.let {
-            context.getString(R.string.disk_usage_used_of_total, ResourceLimits.formatBytes(it.usedBytes), ResourceLimits.formatBytes(it.totalBytes))
-        } ?: context.getString(R.string.disk_usage_calculating),
+            context.getString(
+                R.string.disk_usage_used_of_total,
+                ResourceLimits.formatUsage(context, it.usedBytes / 1024),
+                ResourceLimits.formatUsage(context, it.totalBytes / 1024)
+            )
+        } ?: context.getString(if (loading) R.string.disk_usage_calculating else R.string.not_available),
     ) {
         LinearProgressIndicator(
             progress = { animatedFraction },

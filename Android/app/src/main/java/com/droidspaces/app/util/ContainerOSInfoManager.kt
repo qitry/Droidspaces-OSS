@@ -50,9 +50,9 @@ object ContainerOSInfoManager {
         /** "13.50 MB / 1.50 GB (1%)" under a limit, "13.50 MB (0.2%)" of the host without one.
          * Each side picks its own unit, the way fastfetch prints memory. */
         fun ramLabel(context: Context): String? {
-            val used = ResourceLimits.formatMemoryUsage(context, ramUsedKb ?: return null)
+            val used = ResourceLimits.formatUsage(context, ramUsedKb ?: return null)
             val percent = ramPercent ?: 0.0
-            return if (ramLimitKb != null) context.getString(R.string.ram_used_of_limit_label, used, ResourceLimits.formatMemoryUsage(context, ramLimitKb), percent)
+            return if (ramLimitKb != null) context.getString(R.string.ram_used_of_limit_label, used, ResourceLimits.formatUsage(context, ramLimitKb), percent)
             else context.getString(R.string.ram_used_label, used, percent)
         }
     }

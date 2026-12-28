@@ -98,7 +98,7 @@ Live stats for the containers that are running: distribution, uptime, IP address
 The cards below, top to bottom.
 
 - **Container Info**: distribution, hostname, uptime, IP address, and CPU and RAM while it runs.
-- **Disk Usage**: image containers only. Space used out of the image's size.
+- **Disk Usage**: used and total space in the image's filesystem. The card refreshes every two seconds while visible. Deleting files frees space inside the image even if the image file on the phone stays the same size.
 - **Available Users**: the user accounts in the rootfs. Pick one and tap **Copy login** to get a `droidspaces enter` command for that user on the clipboard, for use in Termux or any other terminal app.
 - **Terminal**: **Open** for a shell. When sessions are already running, the card says so and **Restore** brings them back.
 - **Anland** and **Termux:X11**: show only for a container booted with that display. **Launch** opens it, the same as the Panel button.

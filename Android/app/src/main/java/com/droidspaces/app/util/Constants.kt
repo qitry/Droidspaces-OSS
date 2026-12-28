@@ -15,6 +15,7 @@ object Constants {
 
     // Container paths
     const val CONTAINERS_BASE_PATH = "/data/local/Droidspaces/Containers"
+    const val IMAGE_MOUNT_ROOT = "/mnt/Droidspaces" // DS_IMG_MOUNT_ROOT_UNIVERSAL
     const val MODULE_SYSTEM_BIN_PATH = "$MAGISK_MODULE_PATH/system/bin"
     const val SYSTEM_BIN_SYMLINK_PATH = "$MODULE_SYSTEM_BIN_PATH/$DROIDSPACES_BINARY_NAME"
 
