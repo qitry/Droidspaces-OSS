@@ -1,3 +1,4 @@
+import java.security.KeyStore
 
 plugins {
     id("com.android.application")
@@ -57,10 +58,18 @@ android {
         if (keystorePassword.isEmpty() &&
             rootProject.file("local.properties").let { it.exists() && it.readText().contains("KEYSTORE_PASSWORD") }
         ) logger.warn("KEYSTORE_PASSWORD in local.properties is no longer read: move it, KEY_ALIAS and KEY_PASSWORD to ~/.gradle/gradle.properties or pass them with -P, or the release APK comes out unsigned")
-        val keyAliasName = providers.gradleProperty("KEY_ALIAS").orNull ?: "droidspaces"
         val actualKeyPassword = providers.gradleProperty("KEY_PASSWORD").orNull ?: keystorePassword
 
         if (keystoreFile.exists() && keystorePassword.isNotEmpty()) {
+            val keyAliasName = providers.gradleProperty("KEY_ALIAS").orNull ?: run {
+                val store = KeyStore.getInstance(keystoreFile, keystorePassword.toCharArray())
+                val aliases = store.aliases().asSequence().filter {
+                    store.entryInstanceOf(it, KeyStore.PrivateKeyEntry::class.java)
+                }.toList()
+                // Keep the project's default, but accept a single signing key under another name.
+                aliases.firstOrNull { it == "droidspaces" } ?: aliases.singleOrNull()
+                    ?: error("Set KEY_ALIAS to select a signing key in droidspaces.keystore")
+            }
             getByName("debug") {
                 storeFile = keystoreFile
                 storePassword = keystorePassword
