@@ -1,11 +1,14 @@
 package com.droidspaces.app.ui.component
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,13 +25,19 @@ import com.droidspaces.app.R
 internal fun ListPage(
     title: String,
     onBack: (() -> Unit)? = null,
+    scrolled: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit
 ) {
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+            val colors = MaterialTheme.colorScheme
+            val bar by animateColorAsState(
+                if (scrolled) colors.surfaceContainer else colors.background,
+                MaterialTheme.motionScheme.fastEffectsSpec(), label = "toolbar"
+            )
             Row(
-                Modifier.fillMaxWidth().heightIn(min = if (isShortHeight()) 48.dp else 64.dp)
+                Modifier.fillMaxWidth().background(bar).heightIn(min = if (isShortHeight()) 48.dp else 64.dp)
                     .padding(start = if (onBack == null) screenGutter() + 4.dp else 4.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -37,7 +46,8 @@ internal fun ListPage(
                 }
                 Text(
                     title, Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    style = if (onBack == null && !isCompactWidth()) MaterialTheme.typography.headlineSmall
+                        else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 actions()

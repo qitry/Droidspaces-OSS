@@ -22,7 +22,7 @@ Tap **+** at the top to open the **Repository** or **Install from file**. A miss
 - **Start** opens the live log. Close it when the operation finishes.
 - **Terminal** opens a shell. **Restore** returns to an existing session.
 
-Tap **⋮** in the row or the details screen for these actions:
+Long press a container in the list, or tap **⋮** in the row or on its details screen, to open the menu:
 
 - **Restart** and **Stop** appear while the container is running. Both open a live log.
 - **Anland** or **Termux:X11** opens the display the container started with.
@@ -132,7 +132,7 @@ Tap the menu beside the keyboard button to open **Terminal sessions**.
 
 - **Color mode**: follow the **System** or choose **Light** or **Dark**. **Pure black in dark mode** and **High contrast** are separate switches.
 - **Accent Color**: pick a palette or use the eyedropper and drag the hue slider. Android 12 and newer also offer **Use wallpaper colors**.
-- **Container list**: adjust **Row spacing**, **Show IP addresses** and **Show resource and storage details**. These switches affect the list only.
+- **Container list**: adjust **Row spacing**, **Show IP addresses** and **Show resource and storage details**. The sample row previews the changes. These switches affect the list only.
 - **Reset appearance** restores the default palette and list layout.
 
 **Terminal** and **Language** are separate entries in Settings. Terminal fonts and text size have their own controls.

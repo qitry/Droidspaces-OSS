@@ -1,7 +1,7 @@
 package com.droidspaces.app.ui.component
 
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
@@ -17,6 +17,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
@@ -75,23 +77,26 @@ internal fun RuntimeStatus(
         else -> listOfNotNull(version?.let { stringResource(R.string.host_version, it) }, modeName).joinToString(" · ")
     }
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     // A single tinted surface identifies the host above the unboxed guest list.
     val fill by animateColorAsState(when {
         checking -> colors.surfaceContainer
         ready -> colors.secondaryContainer
         else -> colors.errorContainer
-    }, label = "hostStatus")
+    }, motion.defaultEffectsSpec(), label = "hostStatus")
     val ink = when {
         checking -> colors.onSurface
         ready -> colors.onSecondaryContainer
         else -> colors.onErrorContainer
     }
-    val accent = if (ready) colors.primary else colors.onErrorContainer
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "deviceDetails")
-    val deviceInfo = stringResource(R.string.device_info)
-    val count = stringResource(R.string.host_counts, running, total)
+    val rotation by animateFloatAsState(
+        if (expanded) 180f else 0f, motion.defaultSpatialSpec(), label = "deviceDetails"
+    )
+    val state = stringResource(if (expanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed)
     val config = LocalConfiguration.current
-    val inlineCount = config.screenWidthDp >= 360 && config.fontScale <= 1.1f
+    val compact = isCompactWidth() || isShortHeight() || config.fontScale > 1.3f
+    val interaction = remember { MutableInteractionSource() }
+    val padding = if (compact) 12.dp else 20.dp
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Surface(
             onClick = {
@@ -102,33 +107,41 @@ internal fun RuntimeStatus(
                     else -> expanded = !expanded
                 }
             },
+            interactionSource = interaction,
             enabled = !checking,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().pressFeedback(interaction).semantics {
+                if (ready) stateDescription = state
+            },
             shape = RoundedCornerShape(20.dp), color = fill, contentColor = ink
         ) {
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+                Modifier.padding(start = padding, end = 12.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (checking) LoadingIndicator(LoadingSize.Medium)
-                else if (!isCompactWidth()) Icon(
-                    if (ready) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
-                    null, Modifier.size(32.dp), tint = accent
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                        if (ready && inlineCount) Text(count, style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusChange(title, Modifier.weight(1f, fill = false)) {
+                            Text(it, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        }
+                        if (ready) Icon(Icons.Outlined.ExpandMore, stringResource(R.string.device_info), Modifier.rotate(rotation))
+                        else if (!checking) Icon(Icons.Outlined.ChevronRight, null)
                     }
-                    if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
-                    if (ready && !inlineCount) Text(count, style = MaterialTheme.typography.bodyMedium)
+                    if (ready) StatusChange(stringResource(R.string.host_counts, running, total)) {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    }
+                    if (!summary.isNullOrBlank()) Text(
+                        summary, style = if (ready) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                        color = if (ready) ink.copy(alpha = 0.82f) else ink
+                    )
                 }
-                if (ready) Icon(Icons.Outlined.ExpandMore, deviceInfo, Modifier.rotate(rotation))
-                else if (!checking) Icon(Icons.Outlined.ChevronRight, null)
+                if (checking) LoadingIndicator(LoadingSize.Medium)
+                else if (!compact) HostMark(
+                    expanded, ready, fill, Modifier.width(if (config.screenWidthDp < 360) 76.dp else 104.dp)
+                )
             }
         }
-        AnimatedVisibility(ready && expanded) {
+        Reveal(ready && expanded) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                 DeviceFacts()
                 ListRule()

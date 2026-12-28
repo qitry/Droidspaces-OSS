@@ -4,10 +4,14 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -18,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -25,13 +30,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.*
+import com.droidspaces.app.ui.theme.DsIcons
 import com.droidspaces.app.ui.theme.LocalAppearance
 import com.droidspaces.app.ui.util.LoadingIndicator
 import com.droidspaces.app.ui.util.LoadingSize
@@ -44,6 +48,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ContainersScreen(
+    stats: SystemStatsViewModel,
+    distroMotion: @Composable (String) -> Modifier,
     appStateViewModel: AppStateViewModel,
     containerViewModel: ContainerViewModel,
     fromInstallation: Boolean,
@@ -57,7 +63,6 @@ fun ContainersScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val stats: SystemStatsViewModel = viewModel()
     val caps by HostCapabilities.state.collectAsState()
     val hasRoot = appStateViewModel.isRootAvailable
     val supported = caps?.requirementsMet != false
@@ -92,7 +97,7 @@ fun ContainersScreen(
         }
     }
     LaunchedEffect(lifecycle, ready, running) {
-        if (ready) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+        if (ready) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             stats.monitorContainers(running, onStopped = containerViewModel::refresh)
         }
     }
@@ -107,7 +112,7 @@ fun ContainersScreen(
         }
     }
 
-    ContainerActionHost(containerViewModel, onNavigateToEditContainer) { controls ->
+    ContainerActionHost(containerViewModel, stats, onNavigateToEditContainer) { controls ->
         var addMenu by remember { mutableStateOf(false) }
         var repository by rememberSaveable { mutableStateOf(false) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -121,11 +126,16 @@ fun ContainersScreen(
             }
         }
         val update = appStateViewModel.appUpdate
+        val listState = rememberLazyListState()
         ListPage(
             title = stringResource(R.string.containers),
+            scrolled = listState.canScrollBackward,
             actions = {
-                if (ready) IconButton(onClick = { addMenu = true }) {
-                    Icon(Icons.Outlined.Add, stringResource(R.string.add_container))
+                if (ready) FilledTonalIconButton(onClick = { addMenu = true }) {
+                    val angle by animateFloatAsState(
+                        if (addMenu) 45f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "addMenu"
+                    )
+                    Icon(Icons.Outlined.Add, stringResource(R.string.add_container), Modifier.rotate(angle))
                 }
                 IconButton(onClick = onNavigateToSettings) {
                     Icon(Icons.Outlined.Settings, stringResource(R.string.settings))
@@ -135,6 +145,7 @@ fun ContainersScreen(
             val gutter = screenGutter()
             PullToRefreshWrapper(onRefresh = { refresh() }) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = gutter, end = gutter, bottom = 24.dp)
                 ) {
@@ -168,6 +179,8 @@ fun ContainersScreen(
                         ) {
                             if (containerViewModel.isRefreshing) LoadingIndicator(LoadingSize.Medium)
                             else {
+                                Icon(DsIcons.Logo, null, Modifier.size(64.dp),
+                                    tint = MaterialTheme.colorScheme.outline)
                                 Text(stringResource(R.string.no_containers_installed), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 FilledTonalButton(onClick = { addMenu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
                                     Text(stringResource(R.string.add_container))
@@ -176,13 +189,18 @@ fun ContainersScreen(
                         }
                     }
                     if (ready) itemsIndexed(containers, key = { _, c -> "container:${c.name}" }) { index, container ->
-                        if (index > 0) ListRule()
-                        ContainerRow(
-                            container, if (container.isRunning) stats.containerUsageMap[container.name] else null,
-                            controls, pending = !containerViewModel.loaded,
-                            onDetails = { onNavigateToContainerDetails(container.name) },
-                            onTerminal = { onNavigateToTerminal(container.name) }
-                        )
+                        Column(Modifier.animateItem(
+                            fadeInSpec = AnimationUtils.mediumSpec(), placementSpec = AnimationUtils.slowSpec(),
+                            fadeOutSpec = AnimationUtils.fastSpec()
+                        )) {
+                            if (index > 0) ListRule()
+                            ContainerRow(
+                                container, stats.reading(container),
+                                controls, pending = !containerViewModel.loaded, distroMotion = distroMotion(container.name),
+                                onDetails = { onNavigateToContainerDetails(container.name) },
+                                onTerminal = { onNavigateToTerminal(container.name) }
+                            )
+                        }
                     }
                 }
             }
@@ -212,6 +230,7 @@ private fun ContainerRow(
     live: ContainerOSInfoManager.OSInfo?,
     controls: ContainerControls,
     pending: Boolean,
+    distroMotion: Modifier,
     onDetails: () -> Unit,
     onTerminal: () -> Unit
 ) {
@@ -219,15 +238,47 @@ private fun ContainerRow(
     val version by ContainerOSInfoManager.iconCacheVersion
     val cached = remember(container.name, version) { ContainerOSInfoManager.getCachedOSInfo(container.name, context) }
     val distro = live?.prettyName ?: cached?.prettyName ?: cached?.name ?: container.name
+    val interaction = remember { MutableInteractionSource() }
+    val menu = remember(container.name, container.isRunning) { mutableStateOf(false) }
+    ContainerLine(
+        container, live, distro, pending, LocalAppearance.current.rowSpacing,
+        Modifier.pressFeedback(interaction).clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                interactionSource = interaction, indication = ripple(),
+                enabled = !pending && controls.busy != container.name, role = Role.Button,
+                onLongClickLabel = stringResource(R.string.options), onLongClick = { menu.value = true },
+                onClick = onDetails
+            ),
+        distroMotion = distroMotion
+    ) {
+        if (pending) LoadingIndicator(LoadingSize.Medium, Modifier.padding(12.dp))
+        else {
+            ContainerButton(container, controls, onTerminal)
+            ContainerMenu(container, live, controls, onDetails, menu)
+        }
+    }
+}
+
+@Composable
+internal fun ContainerLine(
+    container: ContainerInfo,
+    live: ContainerOSInfoManager.OSInfo?,
+    distro: String,
+    pending: Boolean,
+    spacing: Int,
+    modifier: Modifier = Modifier,
+    distroMotion: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit
+) {
     val theme = LocalAppearance.current
     val config = LocalConfiguration.current
     val small = config.screenWidthDp < 365
     val icon = !isCompactWidth()
-    val iconSize = if (small) 24.dp else 28.dp
+    val iconSize = if (small) 36.dp else 40.dp
     val gap = if (small) 8.dp else 12.dp
     val colors = MaterialTheme.colorScheme
     val running = container.isRunning
-    val accent = if (running) colors.primary else colors.onSurfaceVariant
+    val accent = if (running && !pending) colors.primary else colors.onSurfaceVariant
     val address = if (theme.showAddresses) live?.ipAddress?.split(',')?.map { it.trim() }
         ?.firstOrNull { it.isNotEmpty() && it != "127.0.0.1" && it != "::1" } else null
     val status = stringResource(when {
@@ -235,23 +286,18 @@ private fun ContainerRow(
         running -> R.string.running
         else -> R.string.status_stopped
     })
-    val inlineAddress = config.screenWidthDp >= 365 && config.fontScale <= 1.1f && (address?.length ?: 0) <= 15
-    // The extra line needs tabular figures to keep readings aligned across samples.
-    val subhead = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = if (small) 12.sp else 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp,
-        fontFeatureSettings = "tnum"
-    )
+    val subhead = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
     // The text and the two actions have separate touch targets. Let the metrics
     // use the full row so the action labels never squeeze the memory reading.
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = !pending && controls.busy != container.name, role = Role.Button, onClick = onDetails)
-            .padding(start = 4.dp, top = theme.rowSpacing.dp, bottom = theme.rowSpacing.dp),
+        modifier.fillMaxWidth()
+            .animateContentSize(MaterialTheme.motionScheme.fastEffectsSpec())
+            .padding(start = 4.dp, top = spacing.dp, bottom = spacing.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon) {
-                Icon(IconUtils.getDistroIcon(distro), null, Modifier.size(iconSize), tint = accent)
+                DistroMark(distro, running && !pending, distroMotion.size(iconSize))
                 Spacer(Modifier.width(gap))
             }
             Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -259,38 +305,28 @@ private fun ContainerRow(
                     container.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    if (inlineAddress && address != null) "$status · $address" else status,
-                    style = subhead, color = accent
-                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusChange(status) {
+                        Text(it, style = subhead, color = accent, fontWeight = FontWeight.Medium)
+                    }
+                    if (address != null) Text(address, style = subhead, color = colors.onSurfaceVariant)
+                }
             }
-            if (pending) LoadingIndicator(LoadingSize.Medium, Modifier.padding(12.dp))
-            else {
-                ContainerButton(container, controls, onTerminal)
-                ContainerMenu(container, live, controls, onDetails)
-            }
+            actions()
         }
         val inset = Modifier.padding(start = if (icon) iconSize + gap else 0.dp, end = 4.dp)
-        if (!inlineAddress && address != null) Text(address, inset, style = subhead, color = accent)
         if (theme.showDetails && !pending) {
-            val details = if (running) {
-                listOfNotNull(
-                    live?.cpuUsage?.let { stringResource(R.string.home_cpu, it) },
-                    live?.ramUsedKb?.let { stringResource(R.string.home_memory, ResourceLimits.formatUsage(context, it)) },
-                    live?.uptime?.takeIf { it.isNotBlank() }
-                )
+            if (running) {
+                HomeReadings(live, Modifier.padding(start = 4.dp, end = 8.dp, top = 8.dp))
             } else {
-                listOfNotNull(
+                val details = listOfNotNull(
                     stringResource(R.string.home_network, shortNetworkMode(container.netMode)),
                     if (container.useSparseImage) container.sparseImageSizeGB?.let { stringResource(R.string.home_image, it) }
                     else stringResource(R.string.directory_label),
                     if (container.runAtBoot) stringResource(R.string.run_at_boot) else null
                 )
+                Text(details.joinToString("  ·  "), inset, style = subhead, color = colors.onSurfaceVariant)
             }
-            if (details.isNotEmpty()) Text(
-                details.joinToString("  ·  "), inset,
-                style = subhead, color = colors.onSurfaceVariant
-            )
         }
     }
 }

@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -19,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,10 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,8 +48,10 @@ import com.droidspaces.app.ui.component.DsDialog
 import com.droidspaces.app.ui.component.FactRow
 import com.droidspaces.app.ui.component.GroupDivider
 import com.droidspaces.app.ui.component.ListPage
-import com.droidspaces.app.ui.component.ListRule
 import com.droidspaces.app.ui.component.NavRow
+import com.droidspaces.app.ui.component.Reveal
+import com.droidspaces.app.ui.component.SettingsGroup
+import com.droidspaces.app.ui.component.screenGutter
 import com.droidspaces.app.ui.component.SectionHeader
 import com.droidspaces.app.ui.component.SwitchItem
 import com.droidspaces.app.ui.theme.LocalAppearance
@@ -117,24 +122,14 @@ fun SettingsScreen(
             ?: context.getString(R.string.system_default)
     }
     var checkUpdates by remember { mutableStateOf(prefsManager.checkAppUpdates) }
-    val theme = LocalAppearance.current
-    ListPage(stringResource(R.string.settings), onBack) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            NavRow(
-                stringResource(R.string.appearance_section), onNavigateToAppearance, icon = Icons.Default.Palette,
-                value = when {
-                    theme.useDynamicColor -> stringResource(R.string.theme_wallpaper)
-                    theme.customHue != null -> stringResource(R.string.theme_custom)
-                    else -> theme.themePalette.displayName
-                }
-            )
-            NavRow(stringResource(R.string.terminal), onNavigateToTerminalAppearance, icon = Icons.Default.Terminal)
-            NavRow(
-                stringResource(R.string.language), onClick = { showLanguageDialog = true },
-                icon = Icons.Default.Language, value = language, chevron = false
-            )
+    val scroll = rememberScrollState()
+    ListPage(stringResource(R.string.settings), onBack, scroll.canScrollBackward) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp)) {
+            PreferencesLinks(language, onNavigateToAppearance, onNavigateToTerminalAppearance) {
+                showLanguageDialog = true
+            }
             SettingsHeading(R.string.backend_section)
-            Disclosure(R.string.device_info) {
+            Disclosure(R.string.device_info, Icons.Outlined.Smartphone) {
                 val available = appStateViewModel.isBackendAvailable
                 var version by remember { mutableStateOf(prefsManager.cachedDroidspacesVersion) }
                 var mode by remember { mutableStateOf(prefsManager.cachedBackendMode) }
@@ -150,14 +145,16 @@ fun SettingsScreen(
                     DeviceFacts()
                 }
             }
-            NavRow(stringResource(R.string.requirements), onNavigateToRequirements)
-            NavRow(stringResource(R.string.auto_boot_priority), onNavigateToAutoBootPriority, enabled = autoBootUsable)
+            NavRow(stringResource(R.string.requirements), onNavigateToRequirements, icon = Icons.Outlined.FactCheck)
+            NavRow(stringResource(R.string.auto_boot_priority), onNavigateToAutoBootPriority,
+                icon = Icons.Outlined.Reorder, enabled = autoBootUsable)
             SwitchItem(
                 title = stringResource(R.string.daemon_mode), checked = isDaemonModeEnabled, enabled = isRootAvailable,
-                summary = stringResource(R.string.daemon_mode_description)
+                icon = Icons.Outlined.Dns, summary = stringResource(R.string.daemon_mode_description)
             ) { checked -> scope.launch { prefsManager.setDaemonModeEnabled(checked) } }
-            NavRow(stringResource(R.string.reinstall_backend), onNavigateToInstallation, enabled = isRootAvailable)
-            Disclosure(R.string.symlink_integration) {
+            NavRow(stringResource(R.string.reinstall_backend), onNavigateToInstallation,
+                icon = Icons.Outlined.SystemUpdate, enabled = isRootAvailable)
+            Disclosure(R.string.symlink_integration, Icons.Outlined.Link) {
                 Text(
                     stringResource(R.string.symlink_integration_description), Modifier.padding(horizontal = 16.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -187,17 +184,19 @@ fun SettingsScreen(
             SettingsHeading(R.string.about_section)
             SwitchItem(
                 title = stringResource(R.string.check_app_updates), checked = checkUpdates,
-                summary = stringResource(R.string.check_app_updates_description)
+                icon = Icons.Outlined.Update, summary = stringResource(R.string.check_app_updates_description)
             ) {
                 checkUpdates = it
                 prefsManager.checkAppUpdates = it
                 appStateViewModel.checkAppUpdate()
             }
-            NavRow(stringResource(R.string.help_card_title), onClick = {
+            NavRow(stringResource(R.string.help_card_title), icon = Icons.Outlined.HelpOutline, onClick = {
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.help_card_url)))) }
             })
-            NavRow(stringResource(R.string.generate_bug_report), onClick = { showBugReportDialog = true }, enabled = isRootAvailable, chevron = false)
-            NavRow(stringResource(R.string.about_droidspaces), onClick = { showAboutDialog = true }, value = getAppVersion(context), chevron = false)
+            NavRow(stringResource(R.string.generate_bug_report), onClick = { showBugReportDialog = true },
+                icon = Icons.Outlined.BugReport, enabled = isRootAvailable, chevron = false)
+            NavRow(stringResource(R.string.about_droidspaces), onClick = { showAboutDialog = true },
+                icon = Icons.Outlined.Info, value = getAppVersion(context), chevron = false)
         }
     }
 
@@ -227,26 +226,44 @@ fun SettingsScreen(
 }
 
 @Composable
-internal fun SettingsHeading(label: Int) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        ListRule()
-        SectionHeader(stringResource(label), Modifier.padding(top = 16.dp))
+private fun PreferencesLinks(language: String, appearance: () -> Unit, terminal: () -> Unit, languages: () -> Unit) {
+    val theme = LocalAppearance.current
+    SettingsGroup(Modifier.padding(vertical = 8.dp)) {
+        NavRow(
+            stringResource(R.string.appearance_section), appearance, icon = Icons.Outlined.Palette,
+            value = when {
+                theme.useDynamicColor -> stringResource(R.string.theme_wallpaper)
+                theme.customHue != null -> stringResource(R.string.theme_custom)
+                else -> theme.themePalette.displayName
+            }
+        )
+        GroupDivider()
+        NavRow(stringResource(R.string.terminal), terminal, icon = Icons.Outlined.Terminal)
+        GroupDivider()
+        NavRow(stringResource(R.string.language), languages, icon = Icons.Outlined.Language, value = language, chevron = false)
     }
 }
 
 @Composable
-private fun Disclosure(label: Int, content: @Composable () -> Unit) {
+internal fun SettingsHeading(label: Int) {
+    SectionHeader(stringResource(label), Modifier.padding(start = screenGutter(), top = 20.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun Disclosure(label: Int, icon: ImageVector, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val angle by animateFloatAsState(if (expanded) 180f else 0f, label = "disclosure")
+    val angle by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "disclosure")
+    val state = stringResource(if (expanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed)
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+        Modifier.fillMaxWidth().semantics { stateDescription = state }.clickable(role = Role.Button) { expanded = !expanded }
             .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(icon, null, Modifier.padding(end = 16.dp))
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Icon(Icons.Default.ExpandMore, null, Modifier.rotate(angle))
     }
-    AnimatedVisibility(expanded) { content() }
+    Reveal(expanded, content)
 }
 
 @Composable

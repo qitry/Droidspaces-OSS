@@ -1,6 +1,5 @@
 package com.droidspaces.app.ui.component
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -43,7 +42,7 @@ fun AccentColorPicker(
     val swatches = rememberLazyListState()
     LaunchedEffect(selectedPalette, customHue != null) {
         val index = if (customHue == null) selectedPalette.ordinal + 1 else 0
-        if (swatches.layoutInfo.visibleItemsInfo.none { it.index == index }) swatches.scrollToItem(index)
+        if (swatches.layoutInfo.visibleItemsInfo.none { it.index == index }) swatches.animateScrollToItem(index)
     }
     Column(Modifier.fillMaxWidth()) {
         LazyRow(
@@ -72,17 +71,20 @@ fun AccentColorPicker(
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
         )
-        AnimatedVisibility(customHue != null) {
+        Reveal(customHue != null) {
+            var hue by remember(customHue) { mutableFloatStateOf((customHue ?: 0).toFloat()) }
             // The spectrum shows the actual range of colors available along this track.
             Slider(
-                value = (customHue ?: 0).toFloat(), valueRange = 0f..359f,
-                onValueChange = { onHueSelected(it.roundToInt()) },
+                value = hue, valueRange = 0f..359f,
+                onValueChange = { hue = it },
+                onValueChangeFinished = { onHueSelected(hue.roundToInt()) },
                 modifier = Modifier.padding(horizontal = 16.dp).semantics { contentDescription = hueLabel },
                 track = {
                     Box(Modifier.fillMaxWidth().height(12.dp).background(Brush.horizontalGradient(spectrum), CircleShape))
                 },
                 thumb = {
-                    Box(Modifier.size(28.dp).background(colors.primary, CircleShape).border(3.dp, colors.surface, CircleShape))
+                    Box(Modifier.size(28.dp).background(Color.hsl(hue, 0.72f, 0.55f), CircleShape)
+                        .border(3.dp, colors.surface, CircleShape))
                 }
             )
         }

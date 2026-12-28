@@ -1,7 +1,9 @@
 package com.droidspaces.app.ui.screen
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +25,8 @@ import com.droidspaces.app.R
 import com.droidspaces.app.service.TerminalSessionService
 import com.droidspaces.app.ui.component.DsBottomSheet
 import com.droidspaces.app.ui.component.ListRule
+import com.droidspaces.app.ui.component.StatusChange
+import com.droidspaces.app.ui.component.pressFeedback
 import com.droidspaces.app.ui.util.LoadingIndicator
 import com.droidspaces.app.ui.util.LoadingSize
 import com.droidspaces.app.ui.util.showError
@@ -37,37 +41,58 @@ internal fun ContainerButton(container: ContainerInfo, controls: ContainerContro
         derivedStateOf { TerminalSessionService.globalSessionList.values.any { it.containerName == container.name } }
     }
     val running = container.isRunning
-    val label = stringResource(when {
+    val busy = controls.busy == container.name
+    val action = when {
         !running -> R.string.start
         hasSession -> R.string.restore
         else -> R.string.terminal
-    })
+    }
+    val label = stringResource(action)
     val config = LocalConfiguration.current
-    val compact = config.screenWidthDp < 320 || config.fontScale > 1.25f || label.length > 9
+    val compact = config.screenWidthDp < 350 || config.fontScale > 1.15f || label.length > 9
     val colors = MaterialTheme.colorScheme
-    val ink = if (running) colors.primary else colors.onSurfaceVariant
-    val busy = controls.busy == container.name
-    // The pill stays visually small while the whole 48 dp target responds to taps.
+    val motion = MaterialTheme.motionScheme
+    val ink by animateColorAsState(
+        if (running) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        motion.fastEffectsSpec(), label = "actionInk"
+    )
+    // An idle container is neutral. Its action must still be visible on a pure black surface.
+    val fill by animateColorAsState(
+        if (running) colors.secondaryContainer else colors.onSurface.copy(alpha = 0.07f),
+        motion.defaultEffectsSpec(), label = "actionFill"
+    )
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier.clip(CircleShape).clickable(enabled = !busy, role = Role.Button) {
+        Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(
+            interactionSource = interaction, indication = ripple(), enabled = !busy, role = Role.Button
+        ) {
             if (running) onTerminal() else controls.perform(container, ContainerAction.Start)
-        }.heightIn(min = 48.dp),
+        },
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            Modifier.widthIn(min = if (compact) 48.dp else 72.dp).heightIn(min = 38.dp)
-                .background(if (running) colors.secondaryContainer else colors.surfaceContainer, CircleShape)
-                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            Modifier.pressFeedback(interaction, 0.92f)
+                .widthIn(min = if (compact) 48.dp else 76.dp).heightIn(min = 40.dp)
+                .background(fill, CircleShape).padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (busy) LoadingIndicator(LoadingSize.Small, color = ink)
-            else {
-                Icon(
-                    if (running) Icons.Outlined.Terminal else Icons.Outlined.PlayArrow,
-                    if (compact) label else null, Modifier.size(if (compact) 20.dp else 16.dp), tint = ink
-                )
-                if (!compact) Text(label, style = MaterialTheme.typography.labelLarge, color = ink, fontWeight = FontWeight.SemiBold)
+            StatusChange(if (busy) null else action) { current ->
+                if (current == null) LoadingIndicator(LoadingSize.Small, color = ink)
+                else Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val text = stringResource(current)
+                    Icon(
+                        when (current) {
+                            R.string.start -> Icons.Outlined.PlayArrow
+                            R.string.restore -> Icons.Outlined.Restore
+                            else -> Icons.Outlined.Terminal
+                        },
+                        if (compact) text else null, Modifier.size(if (compact) 20.dp else 18.dp), tint = ink
+                    )
+                    if (!compact) Text(text, style = MaterialTheme.typography.labelLarge, color = ink,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
@@ -121,11 +146,12 @@ internal fun ActionSheet(title: String, onDismiss: () -> Unit, actions: ActionLi
 
 @Composable
 internal fun ContainerMenu(
-    container: ContainerInfo, live: OSInfo?, controls: ContainerControls, onDetails: (() -> Unit)? = null
+    container: ContainerInfo, live: OSInfo?, controls: ContainerControls, onDetails: (() -> Unit)? = null,
+    visible: MutableState<Boolean> = remember(container.name, container.isRunning) { mutableStateOf(false) }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var expanded by remember(container.name, container.isRunning) { mutableStateOf(false) }
+    var expanded by visible
     IconButton(onClick = { expanded = true }, enabled = controls.busy != container.name) {
         Icon(Icons.Outlined.MoreVert, stringResource(R.string.options))
     }

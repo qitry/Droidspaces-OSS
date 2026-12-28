@@ -14,9 +14,13 @@ class SystemStatsViewModel(application: Application) : AndroidViewModel(applicat
         private const val CONTAINER_INTERVAL_MS = 2000L
     }
 
-    // Per-container OS info (containerName -> OSInfo), single source of truth for all UI
-    var containerUsageMap = mutableStateMapOf<String, ContainerOSInfoManager.OSInfo>()
-        private set
+    // The same name can refer to a new installation, or the same guest after a restart.
+    private data class Sample(val uuid: String, val pid: Int?, val info: ContainerOSInfoManager.OSInfo)
+    private val readings = mutableStateMapOf<String, Sample>()
+
+    fun reading(container: ContainerInfo) = readings[container.name]?.takeIf {
+        container.isRunning && it.uuid == container.uuid && it.pid == container.pid
+    }?.info
 
     /**
      * Poll OS info for every running container until cancelled.  Returns
@@ -26,6 +30,8 @@ class SystemStatsViewModel(application: Application) : AndroidViewModel(applicat
      */
     suspend fun monitorContainers(containers: List<ContainerInfo>, onStopped: () -> Unit) {
         val running = containers.filter { it.isRunning }
+        val current = running.mapTo(mutableSetOf()) { it.name }
+        readings.keys.filterNot { it in current }.forEach(::clearContainerUsage)
         if (running.isEmpty()) return
 
         while (true) {
@@ -40,15 +46,17 @@ class SystemStatsViewModel(application: Application) : AndroidViewModel(applicat
             val dead = running.filter { it.name !in live }
             dead.forEach { container ->
                 com.droidspaces.app.service.TerminalSessionService.stopContainerSessions(getApplication(), container.name)
-                containerUsageMap.remove(container.name)
+                readings.remove(container.name)
             }
-            containerUsageMap.putAll(live)
+            running.forEach { container ->
+                live[container.name]?.let { readings[container.name] = Sample(container.uuid, container.pid, it) }
+            }
             if (dead.isNotEmpty()) onStopped()
             delay(CONTAINER_INTERVAL_MS)
         }
     }
 
     fun clearContainerUsage(containerName: String) {
-        containerUsageMap.remove(containerName)
+        readings.remove(containerName)
     }
 }

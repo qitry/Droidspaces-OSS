@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
@@ -45,6 +46,7 @@ import com.droidspaces.app.ui.screen.RunitScreen
 import com.droidspaces.app.ui.screen.ContainerTerminalScreen
 import com.droidspaces.app.ui.viewmodel.ContainerInstallationViewModel
 import com.droidspaces.app.ui.viewmodel.ContainerViewModel
+import com.droidspaces.app.ui.viewmodel.SystemStatsViewModel
 import com.droidspaces.app.util.ContainerManager
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.ui.util.FullScreenLoading
@@ -143,18 +145,27 @@ private fun wizardScopedViewModel(
 )
 
 @Composable
+private fun SharedTransitionScope.distroMotion(name: String, page: AnimatedVisibilityScope): Modifier =
+    Modifier.sharedElement(
+        rememberSharedContentState("distro:$name"), page,
+        boundsTransform = { _, _ -> AnimationUtils.slowSpec() }
+    )
+
+@Composable
 fun DroidspacesNavigation(
     navController: NavHostController = rememberNavController(),
     onContentReady: () -> Unit = {},
     pendingShortcut: String? = null,
     onShortcutHandled: () -> Unit = {}
-) {
+) = SharedTransitionLayout {
+    val shared = this
     val context = LocalContext.current
     val prefsManager = remember { PreferencesManager.getInstance(context) }
 
     // Composed inside setContent, so the store owner is the activity and these outlive
     // every screen.
     val sharedContainerViewModel: ContainerViewModel = viewModel()
+    val sharedStats: SystemStatsViewModel = viewModel()
     val sharedAppStateViewModel: AppStateViewModel = viewModel()
 
     // Determine initial destination immediately (synchronous read)
@@ -202,12 +213,20 @@ fun DroidspacesNavigation(
         onShortcutHandled()
     }
 
-    // The NavHost default: a 200 ms fade both ways. Pop transitions follow these too.
+    // Child pages travel farther than their parents. Start/End also mirror the path in RTL.
+    val forward = AnimatedContentTransitionScope.SlideDirection.Start
+    val back = AnimatedContentTransitionScope.SlideDirection.End
     val defaultEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-        fadeIn(animationSpec = AnimationUtils.fastSpec())
+        slideIntoContainer(forward, AnimationUtils.slowSpec()) { it / 6 } + fadeIn(AnimationUtils.mediumSpec())
     }
     val defaultExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-        fadeOut(animationSpec = AnimationUtils.fastSpec())
+        slideOutOfContainer(forward, AnimationUtils.mediumSpec()) { it / 12 } + fadeOut(AnimationUtils.fastSpec())
+    }
+    val returnTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+        slideIntoContainer(back, AnimationUtils.mediumSpec()) { it / 12 } + fadeIn(AnimationUtils.mediumSpec())
+    }
+    val leaveTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        slideOutOfContainer(back, AnimationUtils.mediumSpec()) { it / 6 } + fadeOut(AnimationUtils.fastSpec())
     }
 
     val setupEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
@@ -225,7 +244,7 @@ fun DroidspacesNavigation(
             scaleIn(initialScale = 0.9f, animationSpec = AnimationUtils.mediumSpec()) +
                 fadeIn(animationSpec = AnimationUtils.mediumSpec())
         } else {
-            fadeIn(animationSpec = AnimationUtils.fastSpec())
+            returnTransition()
         }
     }
 
@@ -233,7 +252,9 @@ fun DroidspacesNavigation(
         navController = navController,
         startDestination = initialDestination,
         enterTransition = defaultEnterTransition,
-        exitTransition = defaultExitTransition
+        exitTransition = defaultExitTransition,
+        popEnterTransition = returnTransition,
+        popExitTransition = leaveTransition
     ) {
         composable(
             route = Screen.Welcome.route,
@@ -309,6 +330,8 @@ fun DroidspacesNavigation(
             val fromInstallation = backStackEntry.arguments?.getBoolean("fromInstallation") ?: false
 
             ContainersScreen(
+                distroMotion = { name -> shared.distroMotion(name, this) },
+                stats = sharedStats,
                 appStateViewModel = sharedAppStateViewModel,
                 containerViewModel = sharedContainerViewModel,
                 fromInstallation = fromInstallation,
@@ -567,6 +590,8 @@ fun DroidspacesNavigation(
 
             container?.let {
                 ContainerDetailsScreen(
+                    distroMotion = shared.distroMotion(containerName, this),
+                    stats = sharedStats,
                     container = it,
                     containerViewModel = sharedContainerViewModel,
                     onEdit = { navController.navigate(Screen.EditContainer.createRoute(containerName)) },

@@ -4,15 +4,18 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.material.color.MaterialColors
+import com.droidspaces.app.util.AnimationUtils
 
 /**
  * Blend two colors by the given ratio.
@@ -85,24 +88,26 @@ private fun darkColorSchemeFor(palette: ThemePalette): ColorScheme {
  */
 private fun lightColorSchemeFor(palette: ThemePalette): ColorScheme {
     palette.fixedLight?.let { return it }
-    val p = palette.primaryLight
-    val s = palette.secondaryLight
-    val t = palette.tertiaryLight
+    // Raw swatches like Catppuccin blue are too pale for labels on a light canvas.
+    fun ink(seed: Color) = Color(MaterialColors.getColorRoles(seed.toArgb(), true).accent)
+    val p = ink(palette.primaryLight)
+    val s = ink(palette.secondaryLight)
+    val t = ink(palette.tertiaryLight)
     val base = Color(0xFFFFFBFF) // M3 light baseline
 
     return lightColorScheme(
         primary = p,
-        onPrimary = p.blend(Color.White, 0.85f),
+        onPrimary = Color.White,
         primaryContainer = p.blend(Color.White, 0.55f),
         onPrimaryContainer = p.blend(Color.Black, 0.55f),
 
         secondary = s,
-        onSecondary = s.blend(Color.White, 0.85f),
+        onSecondary = Color.White,
         secondaryContainer = s.blend(Color.White, 0.55f),
         onSecondaryContainer = s.blend(Color.Black, 0.55f),
 
         tertiary = t,
-        onTertiary = t.blend(Color.White, 0.85f),
+        onTertiary = Color.White,
         tertiaryContainer = t.blend(Color.White, 0.55f),
         onTertiaryContainer = t.blend(Color.Black, 0.55f),
 
@@ -182,6 +187,25 @@ private fun ColorScheme.moreContrast(dark: Boolean): ColorScheme {
 }
 
 @Composable
+private fun ColorScheme.transitionColors(): ColorScheme {
+    @Composable
+    fun tone(value: Color) = animateColorAsState(value, AnimationUtils.mediumSpec(), label = "palette").value
+    return copy(
+        primary = tone(primary), onPrimary = tone(onPrimary), primaryContainer = tone(primaryContainer),
+        onPrimaryContainer = tone(onPrimaryContainer), secondary = tone(secondary),
+        onSecondary = tone(onSecondary), secondaryContainer = tone(secondaryContainer),
+        onSecondaryContainer = tone(onSecondaryContainer), tertiary = tone(tertiary),
+        onTertiary = tone(onTertiary), tertiaryContainer = tone(tertiaryContainer),
+        onTertiaryContainer = tone(onTertiaryContainer), background = tone(background),
+        onBackground = tone(onBackground), surface = tone(surface), onSurface = tone(onSurface),
+        surfaceVariant = tone(surfaceVariant), onSurfaceVariant = tone(onSurfaceVariant),
+        surfaceContainer = tone(surfaceContainer), surfaceContainerHigh = tone(surfaceContainerHigh),
+        surfaceContainerHighest = tone(surfaceContainerHighest), surfaceContainerLow = tone(surfaceContainerLow),
+        surfaceContainerLowest = tone(surfaceContainerLowest), outline = tone(outline), outlineVariant = tone(outlineVariant)
+    )
+}
+
+@Composable
 fun DroidspacesTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val theme = rememberThemeState()
@@ -204,7 +228,7 @@ fun DroidspacesTheme(content: @Composable () -> Unit) {
     // API 29+ that turns the navigation-bar contrast scrim back on, a grey band over
     // the app's own bar on three-button phones.
     val activity = context as? ComponentActivity
-    SideEffect {
+    LaunchedEffect(activity, darkTheme) {
         val transparent = Color.Transparent.toArgb()
         activity?.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(transparent, transparent) { darkTheme },
@@ -213,7 +237,8 @@ fun DroidspacesTheme(content: @Composable () -> Unit) {
     }
 
     MaterialTheme(
-        colorScheme = colorScheme,
+        // Crossing from dark to light would briefly turn both the text and the page grey.
+        colorScheme = key(darkTheme) { colorScheme.transitionColors() },
         motionScheme = MotionScheme.expressive(),
         typography = Typography
     ) {

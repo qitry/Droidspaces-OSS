@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.component.*
 import com.droidspaces.app.ui.util.LoadingIndicator
@@ -28,6 +27,8 @@ enum class InitSystem { SYSTEMD, PROCD, OPENRC, RUNIT }
 
 @Composable
 fun ContainerDetailsScreen(
+    stats: SystemStatsViewModel,
+    distroMotion: Modifier,
     container: ContainerInfo,
     containerViewModel: ContainerViewModel,
     onEdit: (String) -> Unit,
@@ -36,20 +37,20 @@ fun ContainerDetailsScreen(
     onNavigateToTerminal: () -> Unit
 ) {
     val context = LocalContext.current
-    val stats: SystemStatsViewModel = viewModel()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val name = container.name
     val running = container.isRunning
-    val info = if (running) stats.containerUsageMap[name] else null
+    val info = stats.reading(container)
     val cached = remember(name, running) { ContainerOSInfoManager.getCachedOSInfo(name, context) }
     val distro = info?.prettyName ?: cached?.prettyName ?: cached?.name
     var users by remember(name, running) { mutableStateOf(ContainerUsersManager.getCachedUsers(name)) }
     var init by remember(name, container.pid) { mutableStateOf<InitSystem?>(null) }
     var checking by remember(name, container.pid) { mutableStateOf(true) }
 
-    LaunchedEffect(lifecycle, container) {
-        if (running) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            stats.monitorContainers(listOf(container), onStopped = containerViewModel::refresh)
+    val containers = containerViewModel.containerList
+    LaunchedEffect(lifecycle, containers, running) {
+        if (running) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            stats.monitorContainers(containers, onStopped = containerViewModel::refresh)
         }
     }
     LaunchedEffect(name, running, container.pid) {
@@ -59,17 +60,19 @@ fun ContainerDetailsScreen(
         init = InitSystem.entries.firstOrNull { it.name.equals(probe?.first, ignoreCase = true) }
         checking = false
     }
-    ContainerActionHost(containerViewModel, onEdit) { controls ->
-        ListPage(name, onNavigateBack, actions = { ContainerMenu(container, info, controls) }) {
+    val scroll = rememberScrollState()
+    ContainerActionHost(containerViewModel, stats, onEdit) { controls ->
+        ListPage(name, onNavigateBack, scroll.canScrollBackward, actions = { ContainerMenu(container, info, controls) }) {
             PullToRefreshWrapper(onRefresh = { containerViewModel.refresh() }) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    Modifier.fillMaxSize().verticalScroll(scroll)
                         .padding(horizontal = screenGutter()).padding(bottom = 24.dp)
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (!isCompactWidth()) DistroMark(distro ?: name, running, distroMotion.size(48.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 stringResource(if (running) R.string.running else R.string.status_stopped),
@@ -82,6 +85,25 @@ fun ContainerDetailsScreen(
                         }
                         ContainerButton(container, controls, onNavigateToTerminal)
                     }
+                    if (running) {
+                        val colors = MaterialTheme.colorScheme
+                        val missing = stringResource(R.string.not_available)
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 8.dp, bottom = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            UsageReading(
+                                stringResource(R.string.cpu_usage_label),
+                                info?.cpuUsage?.let { stringResource(R.string.cpu_percent_label, it) } ?: missing,
+                                info?.cpuUsage?.toFloat()?.div(100f), colors.primary
+                            )
+                            UsageReading(
+                                stringResource(R.string.ram_usage_label), info?.ramLabel(context) ?: missing,
+                                info?.ramPercent?.toFloat()?.div(100f), colors.tertiary
+                            )
+                            if (container.useSparseImage) DiskUsageRow(container)
+                        }
+                    }
                     ListRule()
                     FactRow(R.string.hostname, info?.hostname ?: container.hostname.ifBlank { name })
                     if (running) {
@@ -91,14 +113,6 @@ fun ContainerDetailsScreen(
                         }
                         ListRule()
                         FactRow(R.string.uptime, info?.uptime)
-                        ListRule()
-                        FactRow(R.string.cpu_usage_label, info?.cpuUsage?.let { stringResource(R.string.cpu_percent_label, it) })
-                        ListRule()
-                        FactRow(R.string.ram_usage_label, info?.ramLabel(context))
-                        if (container.useSparseImage) {
-                            ListRule()
-                            DiskUsageRow(container)
-                        }
                         ListRule()
                         val system = init
                         if (checking) {
@@ -150,24 +164,17 @@ private fun DiskUsageRow(container: ContainerInfo) {
         }
     }
     val disk = usage
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.disk_usage))
-        Text(
-            if (disk == null) stringResource(if (loading) R.string.disk_usage_calculating else R.string.not_available)
-            else stringResource(
-                R.string.disk_usage_used_of_total,
-                ResourceLimits.formatUsage(context, disk.usedBytes / 1024),
-                ResourceLimits.formatUsage(context, disk.totalBytes / 1024)
-            ),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (disk != null && disk.totalBytes > 0) {
-            LinearProgressIndicator(
-                progress = { (disk.usedBytes.toFloat() / disk.totalBytes).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-    }
+    UsageReading(
+        stringResource(R.string.disk_usage),
+        if (disk == null) stringResource(if (loading) R.string.disk_usage_calculating else R.string.not_available)
+        else stringResource(
+            R.string.disk_usage_used_of_total,
+            ResourceLimits.formatUsage(context, disk.usedBytes / 1024),
+            ResourceLimits.formatUsage(context, disk.totalBytes / 1024)
+        ),
+        if (disk != null && disk.totalBytes > 0) disk.usedBytes.toFloat() / disk.totalBytes else null,
+        MaterialTheme.colorScheme.secondary
+    )
 }
 
 @Composable

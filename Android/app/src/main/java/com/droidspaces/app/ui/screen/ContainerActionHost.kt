@@ -42,12 +42,12 @@ internal class ContainerControls(
 @Composable
 internal fun ContainerActionHost(
     containerViewModel: ContainerViewModel,
+    systemStatsViewModel: SystemStatsViewModel,
     onEdit: (String) -> Unit,
     content: @Composable (ContainerControls) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val systemStatsViewModel: SystemStatsViewModel = viewModel()
     val prefsManager = PreferencesManager.getInstance(context)
 
     val snackbarHostState = remember { SnackbarHostState() }
