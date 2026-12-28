@@ -105,7 +105,9 @@ Droidspaces 在已 root 的 Android 手机或 Linux PC 上，以容器方式运�
 - [LXC](https://github.com/lxc/lxc)，架构上的灵感来源。
 - [BusyBox](https://busybox.net/)，应用用于解压和初始化的静态二进制（[我们的构建](https://github.com/Droidspaces/busybox-droidspaces)，提交 d14464f1）。
 - [ReTerminal](https://github.com/RohitKushvaha01/ReTerminal)、[Termux](https://github.com/termux/termux-app) 和 [LXC-Manager](https://github.com/Container-On-Android/LXC-Manager)，终端模拟器后端。
+- HarmonyOS Sans SC Medium，终端默认字体。版权所有 2021 Huawei Device Co., Ltd.，遵循 [HarmonyOS Sans 字体许可协议](../../Android/app/src/main/assets/licenses/HarmonyOS-Sans.txt)。
 - [JetBrains Mono Nerd Font](https://github.com/ryanoasis/nerd-fonts)，应用中经过图标补丁的等宽字体，遵循 [SIL Open Font License 1.1](https://scripts.sil.org/OFL)。
+- [Symbols Nerd Font Mono](../../Android/app/src/main/assets/licenses/NerdFontsSymbolsOnly-LICENSE.txt)，终端的图标回退字体。
 
 ## 许可证
 

@@ -117,7 +117,10 @@ val Typography = Typography(
     )
 )
 
-// The bundled TTFs are JetBrains Mono Nerd Font Medium. They stay mapped to
+// Preview the same face used by the terminal, independent of the app's theme.
+val HarmonyOsSans = FontFamily(Font(R.font.harmonyos_sans_sc_medium, FontWeight.Medium))
+
+// The bundled JetBrains Mono Nerd Font Medium files stay mapped to
 // Normal so every existing monospace call site gets the Medium face unchanged.
 val JetBrainsMono = FontFamily(
     Font(R.font.jetbrains_mono_regular, FontWeight.Normal),

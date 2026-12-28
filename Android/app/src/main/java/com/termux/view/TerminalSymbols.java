@@ -15,11 +15,17 @@ public final class TerminalSymbols {
     private final boolean[] useSymbols = new boolean[CACHE_SIZE];
 
     private final Resources resources;
+    private final boolean preferSymbols;
     private final Paint probe = new Paint();
     private Typeface symbols;
 
     public TerminalSymbols(Context context) {
+        this(context, false);
+    }
+
+    TerminalSymbols(Context context, boolean preferSymbols) {
         resources = context.getResources();
+        this.preferSymbols = preferSymbols;
     }
 
     public Typeface resolve(int codePoint, Typeface primary) {
@@ -31,12 +37,14 @@ public final class TerminalSymbols {
         if (codePoints[slot] != codePoint || faces[slot] != primary) {
             String glyph = new String(Character.toChars(codePoint));
             probe.setTypeface(primary);
-            boolean missing = !probe.hasGlyph(glyph);
-            if (missing) {
+            // hasGlyph also searches the device's private-use characters. For the
+            // default terminal face, prefer Nerd Fonts over vendor-specific glyphs.
+            boolean trySymbols = preferSymbols || !probe.hasGlyph(glyph);
+            if (trySymbols) {
                 if (symbols == null) symbols = resources.getFont(R.font.symbols_nerd_font_mono);
                 probe.setTypeface(symbols);
             }
-            useSymbols[slot] = missing && probe.hasGlyph(glyph);
+            useSymbols[slot] = trySymbols && probe.hasGlyph(glyph);
             codePoints[slot] = codePoint;
             faces[slot] = primary;
         }

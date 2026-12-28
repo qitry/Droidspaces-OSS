@@ -4,17 +4,25 @@ import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Typeface as ComposeTypeface
+import com.droidspaces.app.R
 import java.io.File
 import java.io.RandomAccessFile
 
-/**
- * Imported terminal fonts live as flat files in filesDir/fonts/ and the
- * preference stores just the filename, so the picker and the terminal only
- * need to agree on this directory.
- */
 object FontInfo {
+    // ':' cannot occur in an imported filename after safeFileName().
+    const val JETBRAINS_MONO = ":jetbrains_mono"
 
     fun fontsDir(context: Context): File = File(context.filesDir, "fonts")
+
+    fun importedFile(context: Context, selection: String): File? = selection
+        .takeIf { it.isNotEmpty() && it != JETBRAINS_MONO }
+        ?.let { File(fontsDir(context), it) }
+        ?.takeIf { it.isFile }
+
+    // A null selection tells TerminalRenderer to use its fixed-grid default.
+    fun terminalTypeface(context: Context, selection: String): Typeface? =
+        if (selection == JETBRAINS_MONO) context.resources.getFont(R.font.jetbrains_mono)
+        else importedFile(context, selection)?.let { runCatching { Typeface.createFromFile(it) }.getOrNull() }
 
     // DISPLAY_NAME comes from an arbitrary DocumentsProvider, so it can carry
     // path separators or worse. Reduce it to a flat, safe filename before it

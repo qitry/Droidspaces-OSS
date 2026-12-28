@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.os.Build;
 
+import com.droidspaces.app.R;
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalRow;
@@ -16,7 +17,8 @@ import com.termux.terminal.WcWidth;
 /** Terminal cells, cursor and selection share the same integer pixel grid. */
 public final class TerminalRenderer {
     final int mTextSize, mFontWidth, mFontLineSpacing;
-    final Typeface mTypeface;
+    // Null selects HarmonyOS Sans on the original terminal grid.
+    final Typeface mSelectedTypeface;
     private final int baseline;
     private final Paint[] faces = new Paint[4];
     private final boolean[] canBatch = new boolean[4];
@@ -37,22 +39,32 @@ public final class TerminalRenderer {
     private boolean reverse;
 
     public TerminalRenderer(Context context, int textSize, Typeface typeface) {
-        mTypeface = typeface == null ? Typeface.MONOSPACE : typeface;
+        mSelectedTypeface = typeface;
         mTextSize = textSize;
-        symbols = new TerminalSymbols(context);
+        boolean useDefault = typeface == null;
+        symbols = new TerminalSymbols(context, useDefault);
+        Typeface jetBrains = context.getResources().getFont(R.font.jetbrains_mono);
+        Typeface cjkFace = useDefault || jetBrains.equals(typeface)
+            ? context.getResources().getFont(R.font.harmonyos_sans_sc_medium) : typeface;
+        Typeface primary = useDefault ? cjkFace : typeface;
         for (int style = 0; style < faces.length; style++) {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-            paint.setTypeface(style == 0 ? mTypeface : Typeface.create(mTypeface, style));
+            paint.setTypeface(style == 0 ? primary : Typeface.create(primary, style));
             paint.setTextSize(textSize);
             paint.setHinting(Paint.HINTING_ON);
             // A programming ligature or kerning pair must not move later columns.
             paint.setFontFeatureSettings("'liga' 0, 'calt' 0, 'kern' 0");
             faces[style] = paint;
         }
-        Paint.FontMetricsInt fm = faces[0].getFontMetricsInt();
+        // HarmonyOS Sans has a wide M. Measure the original mono grid so changing
+        // the default face does not reflow a shell or reduce its row count.
+        Paint grid = new Paint(faces[0]);
+        if (useDefault) grid.setTypeface(jetBrains);
+        Paint.FontMetricsInt fm = grid.getFontMetricsInt();
         mFontLineSpacing = Math.max(1, fm.descent - fm.ascent + fm.leading);
+        mFontWidth = Math.max(1, Math.round(grid.measureText("M")));
+        fm = faces[0].getFontMetricsInt();
         baseline = (mFontLineSpacing - fm.descent - fm.ascent) / 2;
-        mFontWidth = Math.max(1, Math.round(faces[0].measureText("M")));
 
         // Two JetBrains Mono cells span 1.2 em. Give those pixels to the CJK
         // rasterizer before hinting, without stretching wider imported fonts.
@@ -61,7 +73,7 @@ public final class TerminalRenderer {
         for (int style = 0; style < cjk.length; style++) {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setTextLocales(context.getResources().getConfiguration().getLocales());
-            paint.setTypeface(mTypeface);
+            paint.setTypeface(cjkFace);
             paint.setTextSize(em);
             paint.setHinting(Paint.HINTING_ON);
             if ((style & Typeface.ITALIC) != 0) {
@@ -82,6 +94,13 @@ public final class TerminalRenderer {
         cjk[0].getTextBounds("国", 0, 1, bounds);
         cjkBaseline = Math.round(mFontLineSpacing * 0.5f - bounds.exactCenterY());
 
+        if (!useDefault) configureBatching();
+        // Keep emoji shaping enabled and use the platform's color font chain.
+        fallback.setFlags(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        fallback.setTextSize(textSize);
+    }
+
+    private void configureBatching() {
         char[] ascii = new char[95];
         for (int i = 0; i < ascii.length; i++) ascii[i] = (char) (32 + i);
         float[] advances = new float[ascii.length];
@@ -95,9 +114,6 @@ public final class TerminalRenderer {
                 canBatch[style] = true;
             }
         }
-        // Keep emoji shaping enabled and use the platform's color font chain.
-        fallback.setFlags(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        fallback.setTextSize(textSize);
     }
 
     public float getFontWidth() { return mFontWidth; }
@@ -150,7 +166,7 @@ public final class TerminalRenderer {
             boolean bold = (effect & (TextStyle.CHARACTER_ATTRIBUTE_BOLD | TextStyle.CHARACTER_ATTRIBUTE_BLINK)) != 0;
             int face = (bold ? Typeface.BOLD : 0) | ((effect & TextStyle.CHARACTER_ATTRIBUTE_ITALIC) != 0 ? Typeface.ITALIC : 0);
             int next, width;
-            boolean ascii = canBatch[face] && simple(text, i, limit);
+            boolean ascii = (mSelectedTypeface == null || canBatch[face]) && simple(text, i, limit);
             if (ascii) {
                 // Split at color, selection and cursor boundaries without measuring each character.
                 int stop = columns;
@@ -227,9 +243,25 @@ public final class TerminalRenderer {
         if (end == start) return;
         Paint paint = faces[face];
         paint.setColor(color);
+        if (mSelectedTypeface == null) {
+            // Fit wide letters horizontally before rasterization. Leave one pixel
+            // between adjacent strokes, even for a run of bold or italic W's.
+            float available = Math.max(1, mFontWidth - 1);
+            for (int i = start; i < end; i++, left += mFontWidth) {
+                if (text[i] == ' ') continue;
+                Rect ink = measure(paint, text, i, 1, text[i], face | GRID_PAINT);
+                float scale = ink.width() > available ? available / ink.width() : 1f;
+                float offset = mFontWidth * 0.5f - ink.exactCenterX() * scale;
+                if (scale < 1f) paint.setTextScaleX(scale);
+                else offset = Math.round(offset);
+                canvas.drawTextRun(text, i, 1, i, 1, left + offset, base, false, paint);
+                if (scale < 1f) paint.setTextScaleX(1f);
+            }
+            return;
+        }
         // Only the two exposed ends can hit a row edge, a cursor or another run's
         // background. Let the font keep its natural overhang inside the run.
-        if ((face & Typeface.ITALIC) != 0 || mTypeface.isItalic()) {
+        if ((face & Typeface.ITALIC) != 0 || mSelectedTypeface.isItalic()) {
             Rect first = measure(paint, text, start, 1, text[start], face | GRID_PAINT);
             if (first.left < 0) {
                 drawFitted(canvas, paint, text, start, 1, first, left, base, mFontWidth, 0);
@@ -292,8 +324,6 @@ public final class TerminalRenderer {
             // Center the advance, not the ink: （ and ） have opposite bearings,
             // and ， and 。 sit towards the preceding ideograph in Simplified Chinese.
             Paint paint = cjk[face];
-            // JetBrains Mono maps fullwidth braces to its single-column braces.
-            paint.setTypeface(cp == 0xff5b || cp == 0xff5d ? Typeface.DEFAULT : mTypeface);
             paint.setColor(color);
             int save = canvas.save();
             canvas.clipRect(left, top, right, bottom);

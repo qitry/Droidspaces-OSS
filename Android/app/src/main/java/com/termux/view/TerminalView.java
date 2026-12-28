@@ -496,12 +496,12 @@ public final class TerminalView extends View {
      * @param textSize the new font size, in pixels.
      */
     public void setTextSize(int textSize) {
-        setFont(textSize, mRenderer == null ? Typeface.MONOSPACE : mRenderer.mTypeface);
+        setFont(textSize, mRenderer == null ? null : mRenderer.mSelectedTypeface);
     }
 
     public void setFont(int textSize, @Nullable Typeface face) {
-        if (face == null) face = Typeface.MONOSPACE;
-        if (mRenderer != null && mRenderer.mTextSize == textSize && mRenderer.mTypeface.equals(face)) return;
+        if (mRenderer != null && mRenderer.mTextSize == textSize
+                && java.util.Objects.equals(mRenderer.mSelectedTypeface, face)) return;
         mRenderer = new TerminalRenderer(getContext(), textSize, face);
         updateSize();
         invalidate();

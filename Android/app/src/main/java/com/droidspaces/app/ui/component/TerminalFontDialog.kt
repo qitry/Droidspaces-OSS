@@ -4,16 +4,14 @@ import android.graphics.Typeface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
+import com.droidspaces.app.ui.theme.HarmonyOsSans
 import com.droidspaces.app.ui.theme.JetBrainsMono
 import com.droidspaces.app.util.FilePickerUtils
 import com.droidspaces.app.util.FontInfo
@@ -26,7 +24,7 @@ import kotlinx.coroutines.withContext
 private val FONT_EXTENSIONS = setOf("ttf", "otf", "ttc")
 
 /**
- * Terminal font picker: the bundled default plus everything imported into
+ * Terminal font picker: the bundled faces plus everything imported into
  * filesDir/fonts/, with an import action at the bottom. Imports and deletes
  * touch the disk immediately; the radio selection only lands when confirmed.
  */
@@ -52,15 +50,14 @@ fun TerminalFontDialog(
     val fontNames = remember(importedFonts) {
         importedFonts.associate { it.name to FontInfo.displayName(it) }
     }
-    // Each row previews its own face; a file that no longer loads just
-    // falls back to the app's mono, name-only
+    // Each row previews its own face.
     val fontFamilies = remember(importedFonts) {
         importedFonts.associate { file ->
             file.name to FontInfo.family(file)
         }
     }
     // A selection pointing at a deleted file behaves as the bundled default
-    val effectiveSelection = if (importedFonts.any { it.name == selected }) selected else ""
+    val effectiveSelection = selected.takeIf { it == FontInfo.JETBRAINS_MONO || fontFamilies[it] != null }.orEmpty()
 
     val fontPickerLauncher = rememberLauncherForActivityResult(
         // Unfiltered like the tarball picker: font MIME types are unreliable
@@ -126,14 +123,20 @@ fun TerminalFontDialog(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DsRadioRow(
                 label = context.getString(R.string.terminal_font_default),
-                fontFamily = JetBrainsMono,
+                fontFamily = HarmonyOsSans,
                 selected = effectiveSelection.isEmpty(),
                 onClick = { selected = "" }
+            )
+            DsRadioRow(
+                label = context.getString(R.string.terminal_font_jetbrains),
+                fontFamily = JetBrainsMono,
+                selected = effectiveSelection == FontInfo.JETBRAINS_MONO,
+                onClick = { selected = FontInfo.JETBRAINS_MONO }
             )
             importedFonts.forEach { file ->
                 DsRadioRow(
                     label = fontNames[file.name] ?: file.nameWithoutExtension,
-                    fontFamily = fontFamilies[file.name] ?: JetBrainsMono,
+                    fontFamily = fontFamilies[file.name] ?: HarmonyOsSans,
                     selected = effectiveSelection == file.name,
                     onClick = { selected = file.name },
                     delete = context.getString(R.string.terminal_font_delete) to {
