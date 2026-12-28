@@ -28,9 +28,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -112,7 +109,7 @@ public final class VirtualKeysView extends FrameLayout {
   /**
    * The list of keys for which auto repeat of key should be triggered if its extra keys button is
    * long pressed. This is done by calling {@link IVirtualKeysView#onVirtualKeyButtonClick(View,
-   * VirtualKeyButton, Button)} every {@link #mLongPressRepeatDelay} seconds after {@link
+   * VirtualKeyButton, Button)} every {@link #mLongPressRepeatDelay} milliseconds after {@link
    * #mLongPressTimeout} has passed. The default keys are defined by {@link
    * VirtualKeysConstants#PRIMARY_REPETITIVE_KEYS}.
    */
@@ -170,10 +167,9 @@ public final class VirtualKeysView extends FrameLayout {
   private boolean mSwipeHandled;
   private int mSwipeThresholdPx;
 
-  private ScheduledExecutorService mScheduledExecutor;
-  private Handler mHandler;
-  private SpecialButtonsLongHoldRunnable mSpecialButtonsLongHoldRunnable;
-  private int mLongPressCount;
+  private final Handler mHandler = new Handler(Looper.getMainLooper());
+  private Runnable mLongPress;
+  private boolean mKeyHandled;
 
   public VirtualKeysView(Context context, AttributeSet attrs) {
     super(context, attrs);
@@ -440,12 +436,20 @@ public final class VirtualKeysView extends FrameLayout {
                   mGestureDownX = event.getX();
                   mGestureDownY = event.getY();
                   mSwipeHandled = false;
-                  // Start long press scheduled executors which will be stopped in
-                  // next MotionEvent
-                  startScheduledExecutors(view, buttonInfo, button);
+                  startLongPress(view, buttonInfo, button);
+                  if ("BKSP".equals(buttonInfo.getKey())) {
+                    view.performClick();
+                    mKeyHandled = true;
+                  }
                   return true;
 
                 case MotionEvent.ACTION_MOVE:
+                  if ("BKSP".equals(buttonInfo.getKey())
+                      && (event.getX() < 0 || event.getX() >= view.getWidth()
+                          || event.getY() < 0 || event.getY() >= view.getHeight())) {
+                    stopLongPress();
+                    view.setBackgroundColor(mButtonBackgroundColor);
+                  }
                   float dx = event.getX() - mGestureDownX;
                   float dy = event.getY() - mGestureDownY;
                   if (!mSwipeHandled
@@ -453,14 +457,14 @@ public final class VirtualKeysView extends FrameLayout {
                       && dx <= -mSwipeThresholdPx
                       && Math.abs(dx) > Math.abs(dy)) {
                     mSwipeHandled = true;
-                    stopScheduledExecutors();
+                    stopLongPress();
                     view.setBackgroundColor(mButtonBackgroundColor);
                     return true;
                   }
                   if (!mSwipeHandled && buttonInfo.getPopup() != null) {
                     // Show popup after a deliberate upward swipe, not on every wobble.
                     if (mPopupWindow == null && dy <= -mSwipeThresholdPx) {
-                      stopScheduledExecutors();
+                      stopLongPress();
                       view.setBackgroundColor(mButtonBackgroundColor);
                       showPopup(view, buttonInfo.getPopup());
                     }
@@ -474,13 +478,13 @@ public final class VirtualKeysView extends FrameLayout {
                 case MotionEvent.ACTION_CANCEL:
                   view.setBackgroundColor(mButtonBackgroundColor);
                   mSwipeHandled = false;
-                  stopScheduledExecutors();
+                  stopLongPress();
                   if (mPopupWindow != null) dismissPopup();
                   return true;
 
                 case MotionEvent.ACTION_UP:
                   view.setBackgroundColor(mButtonBackgroundColor);
-                  stopScheduledExecutors();
+                  stopLongPress();
                   if (mSwipeHandled) {
                     mSwipeHandled = false;
                     if ("MORE".equals(buttonInfo.getKey())) {
@@ -488,10 +492,7 @@ public final class VirtualKeysView extends FrameLayout {
                     }
                     return true;
                   }
-                  // If ACTION_UP up was not from a repetitive key or was with a
-                  // key with a popup
-                  // button
-                  if (mLongPressCount == 0 || mPopupWindow != null) {
+                  if (!mKeyHandled || mPopupWindow != null) {
                     // Trigger popup button click if swipe up complete
                     if (mPopupWindow != null) {
                       dismissPopup();
@@ -559,7 +560,6 @@ public final class VirtualKeysView extends FrameLayout {
       return;
     }
     if (isSpecialButton(buttonInfo)) {
-      if (mLongPressCount > 0) return;
       SpecialButtonState state = mSpecialButtons.get(SpecialButton.valueOf(buttonInfo.getKey()));
       if (state == null) return;
 
@@ -576,45 +576,47 @@ public final class VirtualKeysView extends FrameLayout {
       mVirtualKeysViewClient.onVirtualKeyButtonClick(view, buttonInfo, button);
   }
 
-  private void startScheduledExecutors(View view, VirtualKeyButton buttonInfo, Button button) {
-    stopScheduledExecutors();
-    mLongPressCount = 0;
+  private void startLongPress(View view, VirtualKeyButton buttonInfo, Button button) {
+    stopLongPress();
+    mKeyHandled = false;
     if (mRepetitiveKeys.contains(buttonInfo.getKey())) {
-      // Auto repeat key if long pressed until ACTION_UP stops it by calling
-      // stopScheduledExecutors.
-      // Currently, only one (last) repeat key can run at a time. Old ones are stopped.
-      mScheduledExecutor = Executors.newSingleThreadScheduledExecutor();
-      mScheduledExecutor.scheduleWithFixedDelay(
-          () -> {
-            mLongPressCount++;
-            onVirtualKeyButtonClick(view, buttonInfo, button);
-          },
-          mLongPressTimeout,
-          mLongPressRepeatDelay,
-          TimeUnit.MILLISECONDS);
+      // Key dispatch touches the terminal view and modifier buttons. Keep it on
+      // the same thread as ACTION_UP so a repeat cannot run after release.
+      mLongPress = new Runnable() {
+        @Override public void run() {
+          mKeyHandled = true;
+          onVirtualKeyButtonClick(view, buttonInfo, button);
+          if (mLongPress == this) mHandler.postDelayed(this, mLongPressRepeatDelay);
+        }
+      };
     } else if (isSpecialButton(buttonInfo)) {
-      // Lock the key if long pressed by running mSpecialButtonsLongHoldRunnable after
-      // waiting for mLongPressTimeout milliseconds. If user does not long press, then the
-      // ACTION_UP triggered will cancel the runnable by calling stopScheduledExecutors before
-      // it has a chance to run.
       SpecialButtonState state = mSpecialButtons.get(SpecialButton.valueOf(buttonInfo.getKey()));
       if (state == null) return;
-      if (mHandler == null) mHandler = new Handler(Looper.getMainLooper());
-      mSpecialButtonsLongHoldRunnable = new SpecialButtonsLongHoldRunnable(state);
-      mHandler.postDelayed(mSpecialButtonsLongHoldRunnable, mLongPressTimeout);
+      mLongPress = () -> {
+        mKeyHandled = true;
+        state.setIsLocked(!state.isActive);
+        state.setIsActive(!state.isActive);
+      };
+    } else {
+      return;
     }
+    mHandler.postDelayed(mLongPress, mLongPressTimeout);
   }
 
-  private void stopScheduledExecutors() {
-    if (mScheduledExecutor != null) {
-      mScheduledExecutor.shutdownNow();
-      mScheduledExecutor = null;
-    }
+  private void stopLongPress() {
+    if (mLongPress != null) mHandler.removeCallbacks(mLongPress);
+    mLongPress = null;
+  }
 
-    if (mSpecialButtonsLongHoldRunnable != null && mHandler != null) {
-      mHandler.removeCallbacks(mSpecialButtonsLongHoldRunnable);
-      mSpecialButtonsLongHoldRunnable = null;
-    }
+  @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+    super.onWindowFocusChanged(hasWindowFocus);
+    if (!hasWindowFocus) stopLongPress();
+  }
+
+  @Override protected void onDetachedFromWindow() {
+    stopLongPress();
+    if (mPopupWindow != null) dismissPopup();
+    super.onDetachedFromWindow();
   }
 
   void showPopup(View view, VirtualKeyButton extraButton) {
@@ -700,21 +702,6 @@ public final class VirtualKeysView extends FrameLayout {
     if (autoSetInActive && !state.isLocked) state.setIsActive(false);
 
     return true;
-  }
-
-  private class SpecialButtonsLongHoldRunnable implements Runnable {
-    private final SpecialButtonState mState;
-
-    public SpecialButtonsLongHoldRunnable(SpecialButtonState state) {
-      mState = state;
-    }
-
-    public void run() {
-      // Toggle active and lock state
-      mState.setIsLocked(!mState.isActive);
-      mState.setIsActive(!mState.isActive);
-      mLongPressCount++;
-    }
   }
 
   /** The client for the {@link VirtualKeysView}. */

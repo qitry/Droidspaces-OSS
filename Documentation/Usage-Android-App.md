@@ -133,20 +133,23 @@ On **OpenRC** the menu has **Restart service** while it runs. **OpenWrt** has **
   <img src="resources/gallery/22-terminal-settings.png" width="30%">
 </p>
 
-A shell in the container, in tabs.
+Tap the menu beside the keyboard button to open **Terminal sessions**.
 
-- **Tabs**: labelled `user@hostname`. Opening the terminal, or the **+** tab for another session, asks which user to enter as, unless root is the only one.
+- **Switch**: tap a numbered `user@hostname` entry. The current session is selected.
+- **New session**: choose a user to open another shell. If root is the only user, the shell opens immediately.
+- **Manage**: close individual sessions. Tap **Done** to return to the list.
 - **Notification**: sessions run in a foreground service, so they survive leaving the screen, switching apps and the screen turning off. **EXIT** ends every session, and tapping **Wake lock: OFF** turns it **ON**, which keeps the CPU running while the screen is off.
 - **Pinch**: zooms the text of that session.
-- **Tap**: opens the keyboard in a normal shell. A TUI that has mouse tracking on owns the tap, so it arrives as a mouse click and does not raise the keyboard; the keyboard button beside New Tab is always available for those sessions. With **Open Keyboard On Tap** turned off, a tap only moves the cursor.
-- **Extra keys**: Escape, Space, Ctrl, Alt, Shift, Tab, Delete, Paste, More, the four arrows and Enter. Swipe up on an arrow for Page Up, Home, Page Down or End; tap **More**, or swipe left on it, for a second row with F1 to F12, Insert and **Back**. A modifier stays armed until the next terminal key; tap it again to cancel, or hold it to lock it.
+- **Tap**: opens the keyboard in a normal shell. A TUI that has mouse tracking on owns the tap, so it arrives as a mouse click and does not raise the keyboard; the keyboard button in the top bar is always available for those sessions. With **Open Keyboard On Tap** turned off, a tap only moves the cursor.
+- **Extra keys**: tap **⌫** to delete to the left of the cursor or hold it to keep deleting. Swipe up on an arrow for Page Up, Home, Page Down or End. Tap **More**, or swipe left on it, for F1 to F12, Insert and **Back**.
+- **Modifiers**: tap Ctrl, Alt or Shift to apply it to the next key. Shift stays on across repeated arrow keys. Tap the modifier again to cancel, or hold it to lock it.
 
 **Settings**, **Terminal** holds the terminal's own settings:
 
 - **Font family**: the font, which defaults to JetBrains Mono Nerd Font Medium and can import any monospace font.
 - **Font size**: the starting text size for new sessions.
 - **Terminal Dark Mode**: dark colours for the terminal page only.
-- **Confirm Before Closing**: asks before a tab closes.
+- **Confirm Before Closing**: asks before closing a terminal session.
 - **Open Keyboard On Tap**: turn it off when you work in an editor.
 
 ## Settings

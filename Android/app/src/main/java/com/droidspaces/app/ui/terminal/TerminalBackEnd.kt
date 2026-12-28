@@ -131,8 +131,15 @@ class TerminalBackEnd(
     override fun readAltKey(): Boolean =
         TerminalScreenState.virtualKeysView.get()?.readSpecialButton(SpecialButton.ALT, true) == true
 
-    override fun readShiftKey(): Boolean =
-        TerminalScreenState.virtualKeysView.get()?.readSpecialButton(SpecialButton.SHIFT, true) == true
+    override fun readShiftKey(keyCode: Int): Boolean {
+        // Keep selecting across taps and repeats without locking Shift for typing.
+        val arrow = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+            else -> false
+        }
+        return TerminalScreenState.virtualKeysView.get()?.readSpecialButton(SpecialButton.SHIFT, !arrow) == true
+    }
 
     override fun readFnKey(): Boolean =
         TerminalScreenState.virtualKeysView.get()?.readSpecialButton(SpecialButton.FN, true) == true

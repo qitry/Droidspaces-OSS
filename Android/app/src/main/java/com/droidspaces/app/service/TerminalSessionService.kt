@@ -22,7 +22,7 @@ import com.droidspaces.app.ui.terminal.NoOpTerminalSessionClient
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 
-data class SessionInfo(val containerName: String, val user: String, val fontSizePx: Int)
+data class SessionInfo(val containerName: String, val user: String, val fontSizePx: Int, val number: Int)
 
 class TerminalSessionService : Service() {
 
@@ -45,10 +45,14 @@ class TerminalSessionService : Service() {
                 containerUser = user,
             ).also {
                 sessions[sessionId] = it
+                // Keep same-user shells distinguishable when the terminal screen is reopened.
+                val lastNumber = globalSessionList.values.filter { entry -> entry.containerName == containerName }
+                    .maxOfOrNull { entry -> entry.number } ?: 0
                 globalSessionList[sessionId] = SessionInfo(
                     containerName,
                     user,
-                    PreferencesManager.getInstance(this@TerminalSessionService).terminalFontSizePx
+                    PreferencesManager.getInstance(this@TerminalSessionService).terminalFontSizePx,
+                    lastNumber + 1,
                 )
                 if (sessions.size == 1) {
                     promoteToForeground()

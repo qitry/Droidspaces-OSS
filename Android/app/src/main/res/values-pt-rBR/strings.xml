@@ -275,7 +275,7 @@
     <string name="terminal_font_import_error">Arquivo de fonte inválido: %1$s</string>
     <string name="terminal_font_delete">Remover fonte</string>
     <string name="terminal_confirm_close">Confirmar antes de fechar</string>
-    <string name="terminal_confirm_close_description">Pedir confirmação ao fechar uma aba do terminal</string>
+    <string name="terminal_confirm_close_description">Pedir confirmação antes de fechar uma sessão do terminal</string>
     <string name="terminal_tap_keyboard">Abrir teclado com Clique</string>
     <string name="check_app_updates">Checar updates</string>
     <string name="check_app_updates_description">Procurar por um novo release no Github quando o app abrir</string>
@@ -284,9 +284,12 @@
     <string name="auto_boot_priority_hint">Arraste para reordenar. Os containers iniciam de cima para baixo - coloque um gateway (ex: OpenWrt) primeiro para que ele inicialize antes dos containers que roteiam através dele.</string>
     <string name="auto_boot_priority_empty">Nenhum container tem Iniciar no Boot habilitado.</string>
     <string name="terminal_tap_keyboard_description">Clicar no terminal abre o teclado. Desligue isso nos editores, para que um clique apenas mova o cursor, e use o teclado na tela no lugar.</string>
+    <string name="terminal_sessions">Sessões do terminal</string>
+    <string name="terminal_new_session">Nova sessão</string>
+    <string name="terminal_close_session">Fechar %1$s</string>
     <string name="terminal_toggle_keyboard">Toggle Teclado</string>
     <string name="terminal_close_tab_title">Encerrar sessão?</string>
-    <string name="terminal_close_tab_message">O shell em execução nessa aba irá encerrar.</string>
+    <string name="terminal_close_tab_message">Fechar %1$s encerrará o shell da sessão.</string>
     <string name="symlink_integration">Integrar Droidspaces no caminho do sistema</string>
     <string name="symlink_integration_description">Crie um symlink em /system/bin para acessar o binario do droidspaces no shell root. AVISO: HABILITAR ISSO CAUSA BOOTLOOP SE SEU MOUNT SYSTEM USA OVERLAYFS como meta modulo. Só Use essa opção caso esteja usando um sistema com base no Magic-Mount ou kernel com nomount mount system (Reinicio Requirido)</string>
     <string name="source_code">Código Fonte</string>

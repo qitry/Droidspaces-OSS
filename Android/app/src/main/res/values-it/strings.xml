@@ -436,12 +436,15 @@
     <string name="terminal_font_import_error">File font non valido: %1$s</string>
     <string name="terminal_font_delete">Rimuovi font</string>
     <string name="terminal_confirm_close">Conferma prima di chiudere</string>
-    <string name="terminal_confirm_close_description">Chiedi conferma alla chiusura di una scheda del terminale</string>
+    <string name="terminal_confirm_close_description">Chiedi conferma prima di chiudere una sessione del terminale</string>
     <string name="terminal_tap_keyboard">Apri Tastiera Al Tocco</string>
     <string name="terminal_tap_keyboard_description">Toccando il terminale si apre la tastiera. Disabilita questa funzione negli editor, in modo che un tocco sposti solo il cursore, e utilizza invece il pulsante a schermo</string>
+    <string name="terminal_sessions">Sessioni del terminale</string>
+    <string name="terminal_new_session">Nuova sessione</string>
+    <string name="terminal_close_session">Chiudi %1$s</string>
     <string name="terminal_toggle_keyboard">Toggle tastiera</string>
     <string name="terminal_close_tab_title">Chiudere sessione?</string>
-    <string name="terminal_close_tab_message">La shell in esecuzione in questa scheda terminerà.</string>
+    <string name="terminal_close_tab_message">La chiusura di %1$s terminerà la relativa shell.</string>
     <string name="accent_color">Colore Accent</string>
     <string name="type_container_name_to_confirm">Digita esattamente il nome del container per confermare:</string>
     <string name="virgl_option">VirGL</string>

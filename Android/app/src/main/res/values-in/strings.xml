@@ -486,9 +486,9 @@
     <string name="terminal_font_import_error">Bukan file font yang valid: %1$s</string>
     <string name="terminal_font_delete">Hapus font</string>
     <string name="terminal_confirm_close">Konfirmasi Sebelum Menutup</string>
-    <string name="terminal_confirm_close_description">Minta konfirmasi saat menutup tab terminal</string>
+    <string name="terminal_confirm_close_description">Minta konfirmasi sebelum menutup sesi terminal</string>
     <string name="terminal_close_tab_title">Tutup sesi?</string>
-    <string name="terminal_close_tab_message">Shell yang berjalan di tab ini akan berakhir.</string>
+    <string name="terminal_close_tab_message">Menutup %1$s akan mengakhiri shell yang berjalan di dalamnya.</string>
     <string name="next_summary">Berikutnya: Ringkasan</string>
     <string name="storage_title">Penyimpanan</string>
     <string name="fetching_distros">Mengambil distro dari repositori rootfs...</string>
@@ -512,6 +512,9 @@
     <string name="easter_egg_reward">Anda memintanya 🎵</string>
     <string name="terminal_tap_keyboard">Buka Keyboard Saat Ketuk</string>
     <string name="terminal_tap_keyboard_description">Mengetuk terminal akan membuka keyboard. Nonaktifkan di editor agar ketukan hanya memindahkan kursor, lalu gunakan tombol pada layar sebagai gantinya</string>
+    <string name="terminal_sessions">Sesi terminal</string>
+    <string name="terminal_new_session">Sesi baru</string>
+    <string name="terminal_close_session">Tutup %1$s</string>
     <string name="terminal_toggle_keyboard">Alihkan keyboard</string>
     <string name="disable_ipv6_description_isolated">Nonaktifkan IPv6 dalam kontainer ini.</string>
     <string name="cat_resource_limits">Batas Sumber Daya</string>

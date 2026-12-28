@@ -54,7 +54,7 @@ public interface TerminalViewClient {
 
     boolean readAltKey();
 
-    boolean readShiftKey();
+    boolean readShiftKey(int keyCode);
 
     boolean readFnKey();
 

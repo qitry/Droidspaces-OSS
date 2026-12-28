@@ -15,14 +15,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material3.*
@@ -76,7 +77,9 @@ private data class TerminalTab(
     val id: String,
     val user: String,
     val label: String,
-)
+) {
+    fun sessionLabel(): String = TerminalSessionService.globalSessionList[id]?.let { "${it.number}.  $label" } ?: label
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -129,14 +132,10 @@ fun ContainerTerminalScreen(
     // Read inside snapshotFlow only, so the IME animation does not recompose the screen
     val ime = WindowInsets.ime
     val density = LocalDensity.current
-    // Compact the header on short and wide windows so the terminal gets the rows back.
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val tabHeight = if (isLandscape) 26.dp else 28.dp
-
     val tabs = remember { mutableStateListOf<TerminalTab>() }
     var activeTabId by remember { mutableStateOf("") }
     var showUserPicker by remember { mutableStateOf(false) }
-    // Tab whose X was tapped while Confirm Before Closing is on
+    var showSessions by remember { mutableStateOf(false) }
     var tabPendingClose by remember { mutableStateOf<TerminalTab?>(null) }
 
     // Resolve hostname reactively; picker is shown only after binder+hostname are both ready
@@ -162,6 +161,7 @@ fun ContainerTerminalScreen(
         if (toRemove.isNotEmpty()) {
             val wasActiveRemoved = activeTabId in toRemove.map { it.id }
             tabs.removeAll(toRemove)
+            tabPendingClose?.let { if (it in toRemove) tabPendingClose = null }
             if (tabs.isEmpty()) {
                 hideKeyboard()
                 onNavigateBack()
@@ -175,13 +175,16 @@ fun ContainerTerminalScreen(
         TerminalSessionService.start(context)
         val id = "${containerName}_${UUID.randomUUID().toString().take(8)}"
         val newTab = TerminalTab(id = id, user = user, label = "$user@$hostname")
-        val currentIndex = tabs.indexOfFirst { it.id == activeTabId }
-        if (currentIndex != -1) {
-            tabs.add(currentIndex + 1, newTab)
-        } else {
-            tabs.add(newTab)
-        }
+        tabs.add(newTab)
         activeTabId = id
+    }
+
+    // A dialog opened while the IME is closing jumps between two window sizes.
+    suspend fun hideKeyboardForDialog() {
+        if (ime.getBottom(density) > 0) {
+            hideKeyboard()
+            withTimeoutOrNull(1000) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
+        }
     }
 
     // Users change from inside the container (adduser in another tab), so ask every time
@@ -197,13 +200,7 @@ fun ContainerTerminalScreen(
                 addTab("root")
                 return@launch
             }
-            // The picker is its own window. Opened over the terminal's keyboard it sizes itself
-            // above the IME, takes focus, the IME drops, and it jumps to full size on screen.
-            // Put the keyboard away first and open it once the inset has settled at zero.
-            if (ime.getBottom(density) > 0) {
-                hideKeyboard()
-                withTimeoutOrNull(1000) { snapshotFlow { ime.getBottom(density) }.first { it == 0 } }
-            }
+            hideKeyboardForDialog()
             showUserPicker = true
         }
     }
@@ -213,27 +210,30 @@ fun ContainerTerminalScreen(
         if (!hostnameReady) return@LaunchedEffect
         if (tabs.isNotEmpty()) return@LaunchedEffect
         val existing = TerminalSessionService.globalSessionList
-            .filter { (_, info) -> info.containerName == containerName }
+            .entries.filter { it.value.containerName == containerName }
+            .sortedBy { it.value.number }
         if (existing.isNotEmpty()) {
             existing.forEach { (id, info) ->
                 tabs.add(TerminalTab(id = id, user = info.user, label = "${info.user}@$hostname"))
             }
-            activeTabId = existing.keys.last()
+            activeTabId = existing.last().key
         } else {
             pickUserOrOpenRoot()
         }
     }
 
     fun closeTab(tab: TerminalTab) {
-        // terminateSession handles the immediate UI state update (globalSessionList.remove)
-        // and internal cleanup delays (EOF propagation).
+        val index = tabs.indexOf(tab)
+        if (index < 0) return
         binder?.terminateSession(tab.id)
-
-        if (tabs.size == 1) hideKeyboard()
-        val idx = tabs.indexOf(tab)
-        tabs.remove(tab)
-        if (tabs.isEmpty()) onNavigateBack()
-        else activeTabId = tabs.getOrElse(idx.coerceAtMost(tabs.lastIndex)) { tabs.last() }.id
+        tabs.removeAt(index)
+        if (tabs.isEmpty()) {
+            showSessions = false
+            hideKeyboard()
+            onNavigateBack()
+        } else if (activeTabId == tab.id) {
+            activeTabId = tabs[index.coerceAtMost(tabs.lastIndex)].id
+        }
     }
 
     val exitScreen = {
@@ -244,13 +244,33 @@ fun ContainerTerminalScreen(
     // Physical back leaves sessions alive in the service.
     BackHandler { exitScreen() }
 
+    if (showSessions && tabs.isNotEmpty() && binder != null) {
+        SessionListDialog(
+            tabs = tabs,
+            activeTabId = activeTabId,
+            onSelect = { tab ->
+                activeTabId = tab.id
+                showSessions = false
+            },
+            onNew = {
+                showSessions = false
+                pickUserOrOpenRoot()
+            },
+            onClose = { tab ->
+                if (confirmTabClose) tabPendingClose = tab else closeTab(tab)
+            },
+            onDismiss = { showSessions = false },
+        )
+    }
+
     tabPendingClose?.let { tab ->
         DsDialog(
             onDismiss = { tabPendingClose = null },
             footer = {
                 DialogFooterRow(
                     dismissLabel = context.getString(R.string.cancel),
-                    confirmLabel = context.getString(R.string.ok),
+                    confirmLabel = context.getString(R.string.close),
+                    destructive = true,
                     onDismiss = { tabPendingClose = null },
                     onConfirm = {
                         closeTab(tab)
@@ -265,7 +285,7 @@ fun ContainerTerminalScreen(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = context.getString(R.string.terminal_close_tab_message),
+                text = context.getString(R.string.terminal_close_tab_message, tab.sessionLabel()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -292,114 +312,64 @@ fun ContainerTerminalScreen(
 
     Scaffold(
         topBar = {
-            Column {
-                val imeVisible = WindowInsets.isImeVisible
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    tonalElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                                )
+            val imeVisible = WindowInsets.isImeVisible
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 0.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                             )
-                            .height(40.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CompactHeaderButton(onClick = { exitScreen() }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Text(
-                            containerName,
-                            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
                         )
-                        CompactHeaderButton(
-                            onClick = { if (imeVisible) hideKeyboard() else showKeyboard() },
-                            enabled = binder != null && tabs.isNotEmpty()
-                        ) {
-                            Icon(
-                                imageVector = if (imeVisible) Icons.Default.KeyboardHide
-                                              else Icons.Default.Keyboard,
-                                contentDescription = context.getString(R.string.terminal_toggle_keyboard),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        CompactHeaderButton(onClick = { pickUserOrOpenRoot() }) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = "New tab",
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        .height(40.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactHeaderButton(onClick = { exitScreen() }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = context.getString(R.string.back),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                }
-
-                if (tabs.isNotEmpty()) {
-                    SecondaryScrollableTabRow(
-                        selectedTabIndex = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.primary,
-                        edgePadding = 0.dp,
-                        divider = {},
-                        modifier = Modifier.fillMaxWidth().height(tabHeight)
+                    Text(
+                        containerName,
+                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    CompactHeaderButton(
+                        onClick = { if (imeVisible) hideKeyboard() else showKeyboard() },
+                        enabled = binder != null && tabs.isNotEmpty()
                     ) {
-                        tabs.forEach { tab ->
-                            val isSelected = tab.id == activeTabId
-                            Tab(
-                                selected = isSelected,
-                                onClick = { activeTabId = tab.id },
-                                modifier = Modifier.height(tabHeight)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.padding(horizontal = 8.dp)
-                                ) {
-                                    Text(
-                                        tab.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 120.dp)
-                                    )
-                                    Box(
-                                        Modifier
-                                            .size(tabHeight)
-                                            .clip(CircleShape)
-                                            .clickable(role = Role.Button) {
-                                                // Only the X asks for confirmation; a shell that
-                                                // already exited closes through onSessionFinished
-                                                if (confirmTabClose) tabPendingClose = tab
-                                                else closeTab(tab)
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Close tab",
-                                            modifier = Modifier.size(14.dp),
-                                            tint = if (isSelected) MaterialTheme.colorScheme.primary
-                                                   else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        Icon(
+                            imageVector = if (imeVisible) Icons.Default.KeyboardHide
+                                          else Icons.Default.Keyboard,
+                            contentDescription = context.getString(R.string.terminal_toggle_keyboard),
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
-                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    CompactHeaderButton(
+                        onClick = {
+                            if (pickJob?.isActive != true) pickJob = scope.launch {
+                                hideKeyboardForDialog()
+                                showSessions = true
+                            }
+                        },
+                        enabled = binder != null && tabs.isNotEmpty()
+                    ) {
+                        Icon(
+                            Icons.Default.Menu,
+                            contentDescription = context.getString(R.string.terminal_sessions),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -426,6 +396,55 @@ fun ContainerTerminalScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionListDialog(
+    tabs: List<TerminalTab>,
+    activeTabId: String,
+    onSelect: (TerminalTab) -> Unit,
+    onNew: () -> Unit,
+    onClose: (TerminalTab) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var managing by remember { mutableStateOf(false) }
+    val list = rememberLazyListState(tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0))
+    DsDialog(
+        onDismiss = onDismiss,
+        scrollableContent = false,
+        footer = {
+            DialogFooterRow(
+                dismissLabel = context.getString(if (managing) R.string.done else R.string.manage),
+                confirmLabel = context.getString(R.string.terminal_new_session),
+                onDismiss = { managing = !managing },
+                onConfirm = onNew,
+            )
+        }
+    ) {
+        Text(
+            text = context.getString(R.string.terminal_sessions),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
+        )
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                val label = tab.sessionLabel()
+                DsRadioRow(
+                    label = label,
+                    selected = tab.id == activeTabId,
+                    onClick = { onSelect(tab) },
+                    delete = if (managing) {
+                        context.getString(R.string.terminal_close_session, label) to { onClose(tab) }
+                    } else null,
+                )
             }
         }
     }
@@ -655,7 +674,7 @@ private val VIRTUAL_KEYS_LAYOUT = """
     "SHIFT",
     {"key": "UP", "popup": "PGUP"},
     "CTRL",
-    {"key": "DEL", "display": "DELETE"}
+    "BKSP"
   ],
   [
     "TAB",

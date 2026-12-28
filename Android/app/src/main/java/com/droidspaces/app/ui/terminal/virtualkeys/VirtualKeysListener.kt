@@ -31,6 +31,7 @@ class VirtualKeysListener(val session: TerminalSession) : VirtualKeysView.IVirtu
         // of the literal key name.
         VirtualKeysConstants.PRIMARY_KEY_CODES_FOR_STRINGS[key]?.let { keyCode ->
             TerminalScreenState.terminalView.get()?.let { terminalView ->
+                if (terminalView.currentSession !== session) return
                 terminalView.requestFocus()
                 terminalView.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
             }

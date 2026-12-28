@@ -487,9 +487,9 @@
     <string name="terminal_font_import_error">Neplatný soubor písma: %1$s</string>
     <string name="terminal_font_delete">Odstranit písmo</string>
     <string name="terminal_confirm_close">Potvrzovat před zavřením</string>
-    <string name="terminal_confirm_close_description">Vyžádá si potvrzení při zavírání karty terminálu</string>
+    <string name="terminal_confirm_close_description">Vyžádat potvrzení při zavírání relace terminálu</string>
     <string name="terminal_close_tab_title">Zavřít relaci?</string>
-    <string name="terminal_close_tab_message">Shell spuštěný na této kartě bude ukončen.</string>
+    <string name="terminal_close_tab_message">Zavřením relace %1$s se ukončí její shell.</string>
     <string name="next_summary">Další: souhrn</string>
     <string name="storage_title">Úložiště</string>
     <string name="storage_location">Umístění úložiště</string>
@@ -509,6 +509,9 @@
     <string name="not_now">Teď ne</string>
     <string name="terminal_tap_keyboard">Otevírat klávesnici klepnutím</string>
     <string name="terminal_tap_keyboard_description">Klepnutím na terminál se otevře klávesnice. Při práci v editorech tuto volbu vypněte, aby klepnutí pouze přesunulo kurzor, a místo toho používejte tlačítko na obrazovce</string>
+    <string name="terminal_sessions">Relace terminálu</string>
+    <string name="terminal_new_session">Nová relace</string>
+    <string name="terminal_close_session">Zavřít %1$s</string>
     <string name="terminal_toggle_keyboard">Zobrazit nebo skrýt klávesnici</string>
     <string name="experimental_section">Experimentální</string>
     <string name="treat_as_64bit">Použít 64bitový backend</string>

@@ -388,7 +388,7 @@ public final class TerminalView extends View {
                     }
 
                     // Check onKeyDown() for details.
-                    if (mClient.readShiftKey())
+                    if (mClient.readShiftKey(KeyEvent.KEYCODE_UNKNOWN))
                         codePoint = Character.toUpperCase(codePoint);
 
                     boolean ctrlHeld = false;
@@ -677,11 +677,11 @@ public final class TerminalView extends View {
      * We handle shift key in `commitText()` to convert codepoint to uppercase case there with a
      * call to {@link Character#toUpperCase(int)}, but here we instead rely on getUnicodeChar() for
      * conversion of keyCode, for both hardware keyboard shift key (via effectiveMetaState) and
-     * `mClient.readShiftKey()`, based on value in kcm files.
+     * `mClient.readShiftKey(keyCode)`, based on value in kcm files.
      * This may result in different behaviour depending on keyboard and android kcm files set for the
      * InputDevice for the event passed to this function. This will likely be an issue for non-english
      * languages since `Virtual.kcm` in english only by default or at least in AOSP. For both hardware
-     * shift key (via effectiveMetaState) and `mClient.readShiftKey()`, `getUnicodeChar()` is used
+     * shift key (via effectiveMetaState) and `mClient.readShiftKey(keyCode)`, `getUnicodeChar()` is used
      * for shift specific behaviour which usually is to uppercase.
      *
      * For fn key on hardware keyboard, android checks kcm files for hardware keyboards, which is
@@ -777,7 +777,7 @@ public final class TerminalView extends View {
         final int metaState = event.getMetaState();
         final boolean controlDown = event.isCtrlPressed() || mClient.readControlKey();
         final boolean leftAltDown = (metaState & KeyEvent.META_ALT_LEFT_ON) != 0 || mClient.readAltKey();
-        final boolean shiftDown = event.isShiftPressed() || mClient.readShiftKey();
+        final boolean shiftDown = event.isShiftPressed() || mClient.readShiftKey(keyCode);
         final boolean rightAltDownFromEvent = (metaState & KeyEvent.META_ALT_RIGHT_ON) != 0;
 
         int keyMod = 0;
