@@ -532,7 +532,11 @@ int main(int argc, char **argv) {
 
   if (strcmp(cmd, "enter") == 0) {
     const char *user = (optind + 1 < argc) ? argv[optind + 1] : "root";
-    ret = enter_rootfs(&cfg, user);
+    const char *marker = (optind + 2 < argc) ? argv[optind + 2] : NULL;
+    const char *browser =
+        marker && !strncmp(marker, "browser=", 8) && is_android() ? marker + 8
+                                                                  : NULL;
+    ret = enter_rootfs(&cfg, user, browser);
     goto cleanup;
   }
 

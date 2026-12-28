@@ -173,7 +173,7 @@ fun ContainerTerminalScreen(
 
     fun addTab(user: String) {
         TerminalSessionService.start(context)
-        val id = "${containerName}_${UUID.randomUUID().toString().take(8)}"
+        val id = UUID.randomUUID().toString()
         val newTab = TerminalTab(id = id, user = user, label = "$user@$hostname")
         tabs.add(newTab)
         activeTabId = id
@@ -513,6 +513,7 @@ private fun TerminalTabView(
                                 val client = TerminalBackEnd(
                                     terminal = this,
                                     activity = activity,
+                                    sessionId = tab.id,
                                     initialFontSizePx = fontSizePx,
                                     onSessionFinished = onSessionFinished,
                                     onFontSizeChanged = { newSize ->

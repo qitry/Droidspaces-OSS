@@ -512,6 +512,7 @@
     <string name="terminal_tap_keyboard">點擊時打開鍵盤</string>
     <string name="terminal_tap_keyboard_description">輕觸終端機即可開啟鍵盤。啟用滑鼠模式時，請使用頂端的鍵盤按鈕。</string>
     <string name="terminal_sessions">終端機會話</string>
+    <string name="terminal_browser_unavailable">無法開啟瀏覽器</string>
     <string name="terminal_new_session">新增會話</string>
     <string name="terminal_close_session">關閉會話 %1$s</string>
     <string name="terminal_toggle_keyboard">切換鍵盤</string>

@@ -1,6 +1,7 @@
 package com.droidspaces.app.ui.terminal
 
 import com.droidspaces.app.util.Constants
+import com.droidspaces.app.util.ContainerCommandBuilder.quote
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
@@ -21,14 +22,6 @@ import com.termux.terminal.TerminalSessionClient
  * Correct:
  *   args = ["/system/bin/sh", "-c", "cmd"]  →  execvp(sh, ["sh", "-c", "cmd"])
  *   shell sees argv[0]="sh", argv[1]="-c", argv[2]="cmd"  ← works correctly
- *
- * ── Working command (confirmed on device) ───────────────────────────────────
- *
- *   sh -c "su -c 'droidspaces -n "Name" enter user'"
- *
- * Mapped to TerminalSession:
- *   shell = "/system/bin/sh"
- *   args  = ["/system/bin/sh", "-c", "su -c 'droidspaces -n \"Name\" enter user'"]
  */
 object DroidspacesTerminalSession {
 
@@ -42,17 +35,20 @@ object DroidspacesTerminalSession {
 
     fun create(
         sessionClient: TerminalSessionClient,
+        sessionId: String,
         containerName: String?,
         containerUser: String? = null,
     ): TerminalSession {
         val safeName = containerName?.takeIf { SAFE_NAME.matches(it) }
         // No container, or a name carrying shell metacharacters: a bare root shell
         // rather than an injectable payload. A username with metacharacters falls
-        // back to root the same way. safeName cannot hold " ' $ or `, the escape is
-        // belt-and-suspenders.
+        // back to root the same way.
         val shArg = if (safeName == null) "su" else {
             val user = containerUser?.takeIf { SAFE_USER.matches(it) } ?: "root"
-            "su -c 'droidspaces -n \"${safeName.replace("\"", "\\\"")}\" enter $user'"
+            // Older backends ignore the trailing session marker and still start the shell.
+            val enter = "${Constants.DROIDSPACES_BINARY_PATH} -n ${quote(safeName)} " +
+                "enter ${quote(user)} ${quote("browser=$sessionId")}"
+            "su -c ${quote(enter)}"
         }
         return TerminalSession(
             /* shell      = */ "/system/bin/sh",

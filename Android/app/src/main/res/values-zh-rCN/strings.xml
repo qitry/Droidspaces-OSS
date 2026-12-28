@@ -529,6 +529,7 @@
     <string name="terminal_tap_keyboard">轻触即可打开键盘</string>
     <string name="terminal_tap_keyboard_description">轻触终端可打开键盘。启用鼠标模式时，请用顶栏的键盘按钮。</string>
     <string name="terminal_sessions">终端会话</string>
+    <string name="terminal_browser_unavailable">无法打开浏览器</string>
     <string name="terminal_new_session">新建会话</string>
     <string name="terminal_close_session">关闭会话 %1$s</string>
     <string name="terminal_toggle_keyboard">切换键盘</string>

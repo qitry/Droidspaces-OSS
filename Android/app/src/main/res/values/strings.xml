@@ -104,6 +104,7 @@
     <string name="terminal_tap_keyboard">Open Keyboard On Tap</string>
     <string name="terminal_tap_keyboard_description">Tap the terminal to open the keyboard outside TUI mouse mode. The keyboard button in the top bar is always available.</string>
     <string name="terminal_sessions">Terminal sessions</string>
+    <string name="terminal_browser_unavailable">Could not open the browser</string>
     <string name="terminal_new_session">New session</string>
     <string name="terminal_close_session">Close %1$s</string>
     <string name="terminal_toggle_keyboard">Toggle keyboard</string>

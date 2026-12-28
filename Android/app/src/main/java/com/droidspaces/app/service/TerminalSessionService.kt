@@ -36,11 +36,12 @@ class TerminalSessionService : Service() {
             containerName: String,
             client: TerminalSessionClient,
             containerUser: String? = null,
-            sessionId: String = containerName,
+            sessionId: String,
         ): TerminalSession {
             val user = containerUser ?: "root"
             return DroidspacesTerminalSession.create(
                 sessionClient = client,
+                sessionId = sessionId,
                 containerName = containerName,
                 containerUser = user,
             ).also {

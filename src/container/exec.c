@@ -6,6 +6,7 @@
  */
 
 #include "droidspaces.h"
+#include <sys/file.h>
 
 /* Namespace Entry (shared for enter and run) */
 
@@ -97,7 +98,115 @@ static int exit_status(int st) {
  * 126 when it is there but cannot be run. Read errno before logging. */
 static int exec_exit_code(void) { return errno == ENOENT ? 127 : 126; }
 
-int enter_rootfs(struct ds_config *cfg, const char *user) {
+/* su -l clears PATH and BROWSER. Install the login hook once per boot, even
+ * in containers already running when the app and backend were upgraded. */
+static void enable_opener_profile(void) {
+  static const char hook[] =
+      "\nif [ -t 0 ]; then\n"
+      "  _ds_tty=$(tty 2>/dev/null) || _ds_tty=\n"
+      "  _ds_bin=/run/droidspaces/tty-${_ds_tty##*/}\n"
+      "  if [ -x \"$_ds_bin/termux-open-url\" ]; then\n"
+      "    export PATH=\"$_ds_bin:$PATH\"\n"
+      "    export BROWSER=\"${BROWSER:-$_ds_bin/termux-open-url}\"\n"
+      "  fi\n"
+      "  unset _ds_tty _ds_bin\n"
+      "fi\n";
+  int fd = open("/run/droidspaces.env",
+                O_RDWR | O_APPEND | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0)
+    return;
+  struct stat st;
+  char tail[sizeof(hook) - 1];
+  if (!flock(fd, LOCK_EX | LOCK_NB) && !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+      st.st_nlink == 1 &&
+      (st.st_size < (off_t)sizeof(tail) ||
+       pread(fd, tail, sizeof(tail), st.st_size - (off_t)sizeof(tail)) !=
+           (ssize_t)sizeof(tail) ||
+       memcmp(tail, hook, sizeof(tail))))
+    write_all(fd, hook, sizeof(tail));
+  close(fd);
+}
+
+/* npm captures stdout and some launchers detach from /dev/tty altogether.
+ * Address the original pty, and reset OSC 2 so a second open of the same URL
+ * still reaches Termux's titleChanged callback. */
+static int install_opener(const char *id, unsigned int pts, char *dir) {
+  if (!id || strlen(id) != 36 || strspn(id, "0123456789abcdef-") != 36)
+    return -1;
+
+  snprintf(dir, 64, "/run/droidspaces/tty-%u", pts);
+  if (mkdir(dir, 0755) < 0 && errno != EEXIST)
+    return -1;
+  int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (dfd < 0)
+    return -1;
+
+  unlinkat(dfd, "termux-open-url", 0);
+  unlinkat(dfd, "xdg-open", 0);
+  int fd = openat(dfd, "termux-open-url",
+                  O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0755);
+  if (fd < 0) {
+    close(dfd);
+    return -1;
+  }
+  int ok =
+      dprintf(fd,
+              "#!/bin/sh\n"
+              "[ \"$1\" != -- ] || shift\n"
+              "case $1 in\n"
+              "  [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*) ;;\n"
+              "  *) [ \"${0##*/}\" = xdg-open ] || exit 1\n"
+              "     [ -x /usr/bin/xdg-open ] || exit 1\n"
+              "     exec /usr/bin/xdg-open \"$@\" ;;\n"
+              "esac\n"
+              "case $1 in *[[:cntrl:]]*) exit 1 ;; esac\n"
+              "[ ${#1} -le 8100 ] || exit 1\n"
+              "send() { printf "
+              "'\\033]2;droidspaces-open:%s:%%s\\007\\033]2;\\007' \"$1\"; }\n"
+              "send \"$1\" 2>/dev/null >/dev/tty || send \"$1\" >/dev/pts/%u\n",
+              id, pts) > 0 &&
+      fchmod(fd, 0755) == 0;
+  close(fd);
+  if (!ok || symlinkat("termux-open-url", dfd, "xdg-open") < 0) {
+    unlinkat(dfd, "termux-open-url", 0);
+    close(dfd);
+    return -1;
+  }
+  enable_opener_profile();
+  return dfd;
+}
+
+/* zsh and fish do not normally source /etc/profile. Use their login shell
+ * to set the per-tab environment before loading the interactive config. */
+static int opener_login(int dfd, const char *dir, const char *shell,
+                        char *script) {
+  const char *name = strrchr(shell, '/');
+  name = name ? name + 1 : shell;
+  int fish = strcmp(name, "fish") == 0;
+  if (!fish && strcmp(name, "zsh") != 0)
+    return -1;
+
+  unlinkat(dfd, "login", 0);
+  int fd = openat(dfd, "login", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+  if (fd < 0)
+    return -1;
+  int rc =
+      fish ? dprintf(fd,
+                     "set -gx PATH %s $PATH\n"
+                     "set -q BROWSER; or set -gx BROWSER %s/termux-open-url\n"
+                     "exec \"$SHELL\" -i\n",
+                     dir, dir)
+           : dprintf(fd,
+                     "export PATH=\"%s:$PATH\"\n"
+                     "export BROWSER=\"${BROWSER:-%s/termux-open-url}\"\n"
+                     "exec \"$SHELL\" -i\n",
+                     dir, dir);
+  close(fd);
+  snprintf(script, 80, "%.63s/login", dir);
+  return rc > 0 ? 0 : -1;
+}
+
+int enter_rootfs(struct ds_config *cfg, const char *user, const char *browser) {
   pid_t pid = 0;
   if (!is_container_running(cfg, &pid) || pid <= 0) {
     ds_error("Container '%s' is not running or invalid.", cfg->container_name);
@@ -184,6 +293,12 @@ int enter_rootfs(struct ds_config *cfg, const char *user) {
 
     close(sv[1]);
 
+    char opener_dir[64];
+    unsigned int pts;
+    int opener = -1;
+    if (browser && sscanf(tty.name, "/dev/pts/%u", &pts) == 1)
+      opener = install_opener(browser, pts, opener_dir);
+
     /* Must fork again to actually be in the new PID namespace */
     pid_t shell_pid = fork();
     if (shell_pid < 0)
@@ -209,19 +324,35 @@ int enter_rootfs(struct ds_config *cfg, const char *user) {
       ds_env_boot_setup(cfg);
       load_etc_environment();
 
+      /* The fallback shells below don't all read /etc/profile.d. */
+      if (opener >= 0) {
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/termux-open-url", opener_dir);
+        setenv("BROWSER", path, 0);
+        int len =
+            snprintf(path, sizeof(path), "%s:%s", opener_dir, getenv("PATH"));
+        if (len > 0 && (size_t)len < sizeof(path))
+          setenv("PATH", path, 1);
+      }
+
       extern char **environ;
 
       /* Primary path: proper login via su -l <user>.
        * This gives the correct home directory, shell, and login environment
        * from the container's /etc/passwd.  user is always non-NULL here
        * (main.c defaults to "root" when no argument is given). */
-      char *shell_argv[] = {"su", "-l", (char *)(uintptr_t)user, NULL};
+      char user_shell[PATH_MAX] = {0};
+      char login[80];
+      char *shell_argv[] = {"su", "-l", (char *)(uintptr_t)user, NULL, NULL};
+      if (opener >= 0 &&
+          get_user_shell(user, user_shell, sizeof(user_shell)) == 0 &&
+          opener_login(opener, opener_dir, user_shell, login) == 0)
+        shell_argv[3] = login;
       execve("/bin/su", shell_argv, environ);
       execve("/usr/bin/su", shell_argv, environ);
       execve("/run/wrappers/bin/su", shell_argv, environ);
 
       /* Fallback: su not available - look up the shell from /etc/passwd */
-      char user_shell[PATH_MAX] = {0};
       if (get_user_shell(user, user_shell, sizeof(user_shell)) == 0) {
         if (access(user_shell, X_OK) == 0) {
           const char *sh_name = strrchr(user_shell, '/');
@@ -249,6 +380,13 @@ int enter_rootfs(struct ds_config *cfg, const char *user) {
      * across login's vhangup()/reopen window. */
     int st;
     waitpid(shell_pid, &st, 0);
+    if (opener >= 0) {
+      unlinkat(opener, "login", 0);
+      unlinkat(opener, "xdg-open", 0);
+      unlinkat(opener, "termux-open-url", 0);
+      close(opener);
+      rmdir(opener_dir);
+    }
     _exit(exit_status(st));
   }
 

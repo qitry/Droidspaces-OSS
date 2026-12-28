@@ -3,12 +3,16 @@ package com.droidspaces.app.ui.terminal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import com.droidspaces.app.R
 import com.droidspaces.app.ui.terminal.virtualkeys.SpecialButton
 import com.droidspaces.app.util.PreferencesManager
 import com.termux.terminal.TerminalEmulator
@@ -20,15 +24,31 @@ import com.termux.view.TerminalViewClient
 class TerminalBackEnd(
     val terminal: TerminalView,
     val activity: android.app.Activity,
+    sessionId: String,
     initialFontSizePx: Int,
     private val onSessionFinished: () -> Unit = {},
     private val onFontSizeChanged: (Int) -> Unit = {},
 ) : TerminalViewClient, TerminalSessionClient {
 
     private var currentFontSizePx: Float = initialFontSizePx.toFloat()
+    private val browserPrefix = "droidspaces-open:$sessionId:"
 
     override fun onTextChanged(changedSession: TerminalSession) { terminal.onScreenUpdated() }
-    override fun onTitleChanged(changedSession: TerminalSession) {}
+    override fun onTitleChanged(changedSession: TerminalSession) {
+        // Only the foreground tab can dispatch a request from its own xdg-open helper.
+        val title = changedSession.title ?: return
+        if (!title.startsWith(browserPrefix) || terminal.currentSession !== changedSession ||
+            TerminalScreenState.terminalView.get() !== terminal || !terminal.isShown || !terminal.hasWindowFocus()) return
+
+        val url = title.substring(browserPrefix.length)
+        if (url.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) return
+        val uri = Uri.parse(url).normalizeScheme()
+        if ((uri.scheme != "http" && uri.scheme != "https") || uri.host.isNullOrBlank() || uri.userInfo != null) return
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        runCatching { activity.startActivity(intent) }.onFailure {
+            Toast.makeText(activity, R.string.terminal_browser_unavailable, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onSessionFinished(finishedSession: TerminalSession) {
         // Don't auto-close - let the terminal show the exit message so the user
