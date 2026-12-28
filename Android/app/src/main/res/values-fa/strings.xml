@@ -32,6 +32,7 @@
     <string name="home_title">صفحه اصلی</string>
     <string name="containers">کانتینر‌ها</string>
     <string name="panel">پنل</string>
+    <string name="device_info">اطلاعات دستگاه</string>
     <string name="settings">تنظیمات</string>
     <string name="back">برگشت</string>
     <string name="close">بستن</string>

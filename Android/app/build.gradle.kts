@@ -123,16 +123,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-Xno-param-assertions", // Remove parameter assertions in release builds
-            "-Xno-call-assertions", // Remove call assertions in release builds
-            "-Xno-receiver-assertions", // Remove receiver assertions in release builds
-            "-Xbackend-threads=0" // Use all available threads for compilation
-        )
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -150,6 +140,11 @@ android {
     dependenciesInfo {
         includeInApk = false
     }
+}
+
+kotlin.compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    freeCompilerArgs.addAll("-Xno-param-assertions", "-Xno-call-assertions", "-Xno-receiver-assertions", "-Xbackend-threads=0")
 }
 
 // Build-generated assets live here, registered as an extra source root, so
@@ -209,6 +204,11 @@ dependencies {
     // and the last one built against Compose 1.11; alpha20 onward needs Compose 1.12.
     implementation("androidx.compose.material3:material3:1.5.0-alpha18")
     implementation("androidx.compose.material:material-icons-extended")
+
+    val mochi = "0.7.0"
+    implementation("io.github.feice11:mochi-compose:$mochi")
+    implementation("io.github.feice11:mochi-icons:$mochi")
+    implementation("io.github.feice11:mochi-material3:$mochi")
 
     // Core Android
     implementation("androidx.core:core-ktx:1.12.0")

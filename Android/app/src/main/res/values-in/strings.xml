@@ -10,6 +10,7 @@
     <string name="home_title">Beranda</string>
     <string name="containers">Kontainer</string>
     <string name="panel">Panel</string>
+    <string name="device_info">Informasi perangkat</string>
     <string name="settings">Setelan</string>
     <string name="back">Kembali</string>
     <string name="close">Tutup</string>

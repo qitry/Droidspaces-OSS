@@ -13,6 +13,7 @@
     <string name="home_title">Início</string>
     <string name="containers">Containers</string>
     <string name="panel">Painel</string>
+    <string name="device_info">Informações do dispositivo</string>
     <string name="settings">Configurações</string>
     <string name="back">Voltar</string>
     <string name="close">Fechar</string>

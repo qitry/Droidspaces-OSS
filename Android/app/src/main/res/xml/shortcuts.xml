@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Containers tab -->
+    <!-- Containers -->
     <shortcut
         android:shortcutId="containers"
         android:enabled="true"
@@ -10,19 +10,6 @@
         android:shortcutLongLabel="@string/containers">
         <intent
             android:action="com.droidspaces.app.action.SHORTCUT_CONTAINERS"
-            android:targetPackage="com.droidspaces.app"
-            android:targetClass="com.droidspaces.app.MainActivity" />
-    </shortcut>
-
-    <!-- Panel tab -->
-    <shortcut
-        android:shortcutId="panel"
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_panel"
-        android:shortcutShortLabel="@string/panel"
-        android:shortcutLongLabel="@string/panel">
-        <intent
-            android:action="com.droidspaces.app.action.SHORTCUT_PANEL"
             android:targetPackage="com.droidspaces.app"
             android:targetClass="com.droidspaces.app.MainActivity" />
     </shortcut>

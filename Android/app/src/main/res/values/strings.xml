@@ -41,6 +41,7 @@
     <string name="home_title">Home</string>
     <string name="containers">Containers</string>
     <string name="panel">Panel</string>
+    <string name="device_info">Device information</string>
     <string name="settings">Settings</string>
     <string name="back">Back</string>
     <string name="close">Close</string>
@@ -157,7 +158,7 @@
 
     <!-- Container Card -->
     <string name="status_running">RUNNING</string>
-    <string name="status_stopped">STOPPED</string>
+    <string name="status_stopped">Stopped</string>
     <string name="pid_label">PID: %1$d</string>
     <string name="options_label">Options: %1$s</string>
     <string name="start">Start</string>

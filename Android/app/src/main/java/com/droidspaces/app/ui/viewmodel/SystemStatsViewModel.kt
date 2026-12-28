@@ -7,15 +7,7 @@ import com.droidspaces.app.util.ContainerInfo
 import com.droidspaces.app.util.ContainerOSInfoManager
 import kotlinx.coroutines.delay
 
-/**
- * Holds per-container stats and exposes the polling loop as a suspend function.
- * The loop is NOT self-managed here: the screen drives it via
- * repeatOnLifecycle(STARTED), so polling runs only while the Panel tab is
- * actually on screen AND the app is in the foreground, and is cancelled
- * structurally when either stops being true.  This avoids the old
- * ProcessLifecycleOwner observer, which stopped on background but never
- * restarted on return (polling stayed dead until a tab switch re-composed it).
- */
+/** The list and details collect one snapshot per tick while visible. */
 class SystemStatsViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {

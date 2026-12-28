@@ -6,6 +6,7 @@
     <string name="continue_button">继续</string>
     <string name="containers">容器</string>
     <string name="panel">面板</string>
+    <string name="device_info">设备信息</string>
     <string name="settings">设置</string>
     <string name="back">返回</string>
     <string name="close">关闭</string>

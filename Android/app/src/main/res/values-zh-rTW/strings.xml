@@ -207,6 +207,7 @@
     <string name="error_port_width_mismatch">主機/容器連接埠範圍寬度不匹配</string>
     <string name="installation_complete">安裝完成</string>
     <string name="static_legend">靜態</string>
+    <string name="device_info">裝置資訊</string>
     <string name="settings">設定</string>
     <string name="stopping_container">正在停止容器…</string>
     <string name="loading">載入中...</string>

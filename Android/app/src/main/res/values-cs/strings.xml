@@ -26,6 +26,7 @@
     <string name="home_title">Domů</string>
     <string name="containers">Kontejnery</string>
     <string name="panel">Panel</string>
+    <string name="device_info">Informace o zařízení</string>
     <string name="settings">Nastavení</string>
     <string name="back">Zpět</string>
     <string name="close">Zavřít</string>

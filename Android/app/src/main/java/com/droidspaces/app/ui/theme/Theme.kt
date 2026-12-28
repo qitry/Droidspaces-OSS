@@ -12,6 +12,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import ui.feice.mochi.material3.toMochiColorScheme
+import ui.feice.mochi.theme.MochiTheme
 
 /**
  * Blend two colors by the given ratio.
@@ -216,7 +218,15 @@ fun DroidspacesTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
-        typography = Typography,
-        content = content
-    )
+        typography = Typography
+    ) {
+        // The terminal controls its own system bars. Share the palette without
+        // letting two themes change the window on every navigation.
+        MochiTheme(
+            colors = remember(colorScheme, darkTheme) { colorScheme.toMochiColorScheme(darkTheme) },
+            systemBarAppearance = false,
+            pureBlackDark = amoledMode && darkTheme,
+            content = content
+        )
+    }
 }

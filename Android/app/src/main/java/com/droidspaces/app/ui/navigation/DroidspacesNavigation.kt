@@ -20,8 +20,7 @@ import com.droidspaces.app.util.RootStatus
 import com.droidspaces.app.util.Constants
 import com.droidspaces.app.util.AnimationUtils
 import com.droidspaces.app.ui.screen.InstallationScreen
-import com.droidspaces.app.ui.screen.MainTabScreen
-import com.droidspaces.app.ui.screen.TabItem
+import com.droidspaces.app.ui.screen.ContainersScreen
 import com.droidspaces.app.ui.screen.RootCheckScreen
 import com.droidspaces.app.ui.screen.SettingsScreen
 import com.droidspaces.app.ui.screen.RequirementsScreen
@@ -151,10 +150,6 @@ fun DroidspacesNavigation(
     val context = LocalContext.current
     val prefsManager = remember { PreferencesManager.getInstance(context) }
 
-    // Tab requested by a launcher shortcut (Containers / Panel). Fed into
-    // MainTabScreen, which scrolls the pager to it and clears the request.
-    var requestedTab by remember { mutableStateOf<TabItem?>(null) }
-
     // Composed inside setContent, so the store owner is the activity and these outlive
     // every screen.
     val sharedContainerViewModel: ContainerViewModel = viewModel()
@@ -177,8 +172,7 @@ fun DroidspacesNavigation(
         }
     }
 
-    // Route a launcher long-press shortcut to its destination. Containers/Panel
-    // select a tab on the (reused) Home screen; Settings is pushed on top of it.
+    // Existing pinned Panel shortcuts now open the same container list.
     // Ignored until onboarding is complete so we never deep-link past setup.
     LaunchedEffect(pendingShortcut) {
         val shortcut = pendingShortcut ?: return@LaunchedEffect
@@ -196,8 +190,6 @@ fun DroidspacesNavigation(
                     launchSingleTop = true
                 }
                 shortcut == "containers" || shortcut == "panel" -> {
-                    requestedTab =
-                        if (shortcut == "containers") TabItem.Containers else TabItem.ControlPanel
                     navController.navigate(Screen.Home.createRoute()) {
                         popUpTo(Screen.Home.route) { inclusive = false }
                         launchSingleTop = true
@@ -314,13 +306,10 @@ fun DroidspacesNavigation(
         ) { backStackEntry ->
             val fromInstallation = backStackEntry.arguments?.getBoolean("fromInstallation") ?: false
 
-            MainTabScreen(
+            ContainersScreen(
                 appStateViewModel = sharedAppStateViewModel,
                 containerViewModel = sharedContainerViewModel,
-                // skipInitialRefresh=false when fromInstallation=true (invert the logic)
-                skipInitialRefresh = !fromInstallation,
-                requestedTab = requestedTab,
-                onRequestedTabConsumed = { requestedTab = null },
+                fromInstallation = fromInstallation,
                 onNavigateToSettings = {
                     navController.navigate(Screen.Settings.route)
                 },
@@ -572,6 +561,8 @@ fun DroidspacesNavigation(
             container?.let {
                 ContainerDetailsScreen(
                     container = it,
+                    containerViewModel = sharedContainerViewModel,
+                    onEdit = { navController.navigate(Screen.EditContainer.createRoute(containerName)) },
                     onNavigateBack = {
                         navController.popBackStack()
                         sharedContainerViewModel.refresh()

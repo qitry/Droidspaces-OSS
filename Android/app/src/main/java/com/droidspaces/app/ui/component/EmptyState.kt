@@ -104,36 +104,3 @@ fun ErrorState(
         onRetry = onRetry
     )
 }
-
-/**
- * Root access unavailable state composable.
- */
-@Composable
-fun RootUnavailableState(
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    EmptyState(
-        icon = Icons.Default.Error,
-        title = context.getString(R.string.root_access_not_available),
-        description = context.getString(R.string.root_access_not_available_description),
-        modifier = modifier
-    )
-}
-
-/**
- * The backend is installed but a MUST HAVE probe failed, so no container can
- * run. The Home card carries the link to the kernel guide.
- */
-@Composable
-fun KernelUnsupportedState(
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    EmptyState(
-        icon = Icons.Default.Error,
-        title = context.getString(R.string.kernel_unsupported),
-        description = context.getString(R.string.kernel_unsupported_description),
-        modifier = modifier
-    )
-}

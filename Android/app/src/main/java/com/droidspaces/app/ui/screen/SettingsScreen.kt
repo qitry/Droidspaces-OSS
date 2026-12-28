@@ -1,11 +1,8 @@
 package com.droidspaces.app.ui.screen
 
 import android.content.Context
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -13,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,13 +19,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
+import com.droidspaces.app.util.SystemInfoManager
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.effect.overscroll.ProvideMochiOverscroll
+import ui.feice.mochi.list.MochiListDisclosure
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSection
+import ui.feice.mochi.navigation.MochiBackButton
+import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -45,11 +50,6 @@ import com.droidspaces.app.ui.component.SectionHeader
 import com.droidspaces.app.ui.component.AccentColorPicker
 import com.droidspaces.app.ui.component.BugReportDialog
 import com.droidspaces.app.ui.component.GroupDivider
-import com.droidspaces.app.ui.component.GroupHeader
-import com.droidspaces.app.ui.component.NavRow
-import com.droidspaces.app.ui.component.SettingsGroup
-import com.droidspaces.app.ui.component.SwitchItem
-import com.droidspaces.app.ui.theme.ThemePalette
 import com.droidspaces.app.ui.theme.rememberThemeState
 import com.droidspaces.app.ui.viewmodel.AppStateViewModel
 import com.droidspaces.app.util.PreferencesManager
@@ -62,8 +62,6 @@ import androidx.compose.foundation.Image
 import com.droidspaces.app.util.SymlinkInstaller
 import com.droidspaces.app.util.DeviceArch
 import com.droidspaces.app.util.HostCapabilities
-import androidx.core.content.edit
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,7 +78,6 @@ fun SettingsScreen(
     onNavigateToTerminalAppearance: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val prefsManager = remember { PreferencesManager.getInstance(context) }
     val isRootAvailable = appStateViewModel.isRootAvailable
     // Boot order is pointless when nothing can boot: no root, or a kernel that
@@ -129,283 +126,84 @@ fun SettingsScreen(
         }
     }
 
-    Scaffold(
-        containerColor = Color.Transparent,
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = context.getString(R.string.settings),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = context.getString(R.string.back)
+    val language = remember(currentAppLocale) {
+        val code = LocaleHelper.getCurrentLanguageCode()
+        LocaleHelper.getAvailableLanguages(context).find { it.code == code && code != "system" }?.nativeName
+            ?: context.getString(R.string.system_default)
+    }
+    var checkUpdates by remember { mutableStateOf(prefsManager.checkAppUpdates) }
+    ProvideMochiOverscroll {
+        MochiLazyCompactTitleScaffold(
+            title = stringResource(R.string.settings),
+            navigationIcon = { MochiBackButton(onClick = onBack) }
+        ) {
+            item("appearance") {
+                MochiListSection(header = stringResource(R.string.appearance_section)) {
+                    MochiListRow(stringResource(R.string.terminal), onClick = onNavigateToTerminalAppearance, chevron = true)
+                    MochiListRow(stringResource(R.string.language), value = language, onClick = { showLanguageDialog = true })
+                    PreferenceSwitch(R.string.follow_system_theme, followSystemTheme) { prefsManager.followSystemTheme = it }
+                    if (!followSystemTheme) PreferenceSwitch(R.string.dark_theme, darkTheme) { prefsManager.darkTheme = it }
+                    if (followSystemTheme || darkTheme) PreferenceSwitch(R.string.amoled_mode, amoledMode) { prefsManager.amoledMode = it }
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        PreferenceSwitch(R.string.dynamic_color, useDynamicColor) { prefsManager.useDynamicColor = it }
+                    }
+                    if (!useDynamicColor || android.os.Build.VERSION.SDK_INT < 31) {
+                        AccentColorPicker(
+                            selectedPalette = themeState.themePalette,
+                            isDarkTheme = darkTheme,
+                            onPaletteSelected = { prefsManager.themePalette = it.name }
                         )
                     }
-                },
-                scrollBehavior = scrollBehavior,
-                windowInsets = WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                )
-            )
-        },
-        contentWindowInsets = WindowInsets(0)
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-        ) {
-            // Backend Reinstallation Section
-            GroupHeader(context.getString(R.string.backend_section))
-
-            SettingsGroup {
-                NavRow(
-                    icon = Icons.Default.Build,
-                    title = context.getString(R.string.reinstall_backend),
-                    summary = context.getString(R.string.reinstall_backend_description),
-                    enabled = isRootAvailable,
-                    onClick = onNavigateToInstallation
-                )
-
-                GroupDivider()
-
-                // Daemon Mode Toggle
-                SwitchItem(
-                    icon = Icons.Default.SettingsBackupRestore,
-                    title = context.getString(R.string.daemon_mode),
-                    summary = context.getString(R.string.daemon_mode_description),
-                    checked = isDaemonModeEnabled,
-                    enabled = isRootAvailable,
-                    onCheckedChange = { checked ->
+                }
+            }
+            item("backend") {
+                MochiListSection(header = stringResource(R.string.backend_section)) {
+                    DeviceInformation(appStateViewModel.isBackendAvailable)
+                    MochiListRow(stringResource(R.string.requirements), onClick = onNavigateToRequirements, chevron = true)
+                    MochiListRow(stringResource(R.string.auto_boot_priority), enabled = autoBootUsable, onClick = onNavigateToAutoBootPriority, chevron = true)
+                    PreferenceSwitch(R.string.daemon_mode, isDaemonModeEnabled, isRootAvailable, R.string.daemon_mode_description) { checked ->
                         scope.launch { prefsManager.setDaemonModeEnabled(checked) }
                     }
-                )
-
-                GroupDivider()
-
-                val isBackendAvailable = appStateViewModel.isBackendAvailable
-                SwitchItem(
-                    icon = Icons.Default.Link,
-                    title = context.getString(R.string.symlink_integration),
-                    summary = context.getString(R.string.symlink_integration_description),
-                    checked = isSymlinkEnabled,
-                    enabled = isBackendAvailable,
-                    onCheckedChange = { checked ->
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) {
-                                if (checked) SymlinkInstaller.enable() else SymlinkInstaller.disable()
-                            }
-                            if (ok) {
-                                prefsManager.isSymlinkEnabled = checked
+                    MochiListRow(stringResource(R.string.reinstall_backend), enabled = isRootAvailable, onClick = onNavigateToInstallation, chevron = true)
+                    var advanced by rememberSaveable { mutableStateOf(false) }
+                    MochiListDisclosure(stringResource(R.string.symlink_integration), advanced, { advanced = it }) {
+                        MochiText(
+                            stringResource(R.string.symlink_integration_description),
+                            modifier = Modifier.padding(16.dp), style = MochiTheme.textStyles.subhead
+                        )
+                        PreferenceSwitch(R.string.symlink_integration, isSymlinkEnabled, appStateViewModel.isBackendAvailable) { checked ->
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    if (checked) SymlinkInstaller.enable() else SymlinkInstaller.disable()
+                                }
+                                if (ok) prefsManager.isSymlinkEnabled = checked
                             }
                         }
                     }
-                )
-
-                GroupDivider()
-
-                // Auto Boot Priority - clickable to navigate to the boot-order screen
-                NavRow(
-                    icon = Icons.Default.LowPriority,
-                    title = context.getString(R.string.auto_boot_priority),
-                    summary = context.getString(R.string.auto_boot_priority_description),
-                    enabled = autoBootUsable,
-                    onClick = onNavigateToAutoBootPriority
-                )
-
-                GroupDivider()
-
-                NavRow(
-                    icon = Icons.Default.Code,
-                    title = context.getString(R.string.requirements),
-                    summary = context.getString(R.string.requirements_for_droidspaces),
-                    onClick = onNavigateToRequirements
-                )
+                }
             }
-
-            // Theme Section
-            GroupHeader(context.getString(R.string.appearance_section))
-
-            SettingsGroup {
-                // Language Picker
-                val currentLanguageDisplay = remember(currentAppLocale) {
-                val currentLanguageCode = LocaleHelper.getCurrentLanguageCode()
-                if (currentLanguageCode == "system") {
-                    context.getString(R.string.system_default)
-                } else {
-                    // Find the matching language from available languages to use the same name as in picker
-                    val availableLanguages = LocaleHelper.getAvailableLanguages(context)
-                    val matchingLanguage = availableLanguages.find { it.code == currentLanguageCode }
-                    matchingLanguage?.nativeName ?: context.getString(R.string.system_default)
-                }
-                }
-
-                NavRow(
-                    icon = Icons.Default.Translate,
-                    title = context.getString(R.string.language),
-                    value = currentLanguageDisplay,
-                    onClick = { showLanguageDialog = true },
-                    chevron = false
-                )
-
-                GroupDivider()
-
-                // Follow System Theme
-                SwitchItem(
-                    icon = Icons.Default.BrightnessAuto,
-                    title = context.getString(R.string.follow_system_theme),
-                    summary = context.getString(R.string.follow_system_theme_description),
-                    checked = followSystemTheme,
-                    onCheckedChange = { checked ->
-                        prefsManager.followSystemTheme = checked
+            if (DeviceArch.is32Bit()) item("experimental") {
+                MochiListSection(header = stringResource(R.string.experimental_section), footer = stringResource(R.string.treat_as_64bit_description)) {
+                    PreferenceSwitch(R.string.treat_as_64bit, treatAs64Bit, isRootAvailable) {
+                        prefsManager.treatAs64Bit = it
+                        appStateViewModel.checkBackendStatus(force = true)
                     }
-                )
-
-                // Dark Theme (only shown when not following system)
-                if (!followSystemTheme) {
-                    GroupDivider()
-                    SwitchItem(
-                        icon = Icons.Default.DarkMode,
-                        title = context.getString(R.string.dark_theme),
-                        summary = context.getString(R.string.dark_theme_description),
-                        checked = darkTheme,
-                        onCheckedChange = { checked ->
-                            prefsManager.darkTheme = checked
-                        }
-                    )
                 }
-
-                // AMOLED Mode (shown when followSystemTheme is true OR manual darkTheme is true)
-                if (followSystemTheme || darkTheme) {
-                    GroupDivider()
-                    SwitchItem(
-                        icon = Icons.Default.RadioButtonUnchecked,
-                        title = context.getString(R.string.amoled_mode),
-                        summary = context.getString(R.string.amoled_mode_description),
-                        checked = amoledMode,
-                        enabled = true,
-                        onCheckedChange = { checked ->
-                            prefsManager.amoledMode = checked
-                            // Theme state updates automatically via SharedPreferences listener
-                        }
-                    )
-                }
-
-                // Use Dynamic Color (Monet theming) - Only show on Android 12+
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                    GroupDivider()
-                    SwitchItem(
-                        icon = Icons.Default.ColorLens,
-                        title = context.getString(R.string.dynamic_color),
-                        summary = context.getString(R.string.dynamic_color_description),
-                        checked = useDynamicColor,
-                        onCheckedChange = { checked ->
-                            prefsManager.useDynamicColor = checked
-                            // Theme state updates automatically via SharedPreferences listener
-                        }
-                    )
-                }
-
-                // Accent Color Picker - show when dynamic color is off,
-                // or always show on devices below Android 12 (no dynamic color support)
-                if (!useDynamicColor || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
-                    GroupDivider()
-                    AccentColorPicker(
-                        selectedPalette = themeState.themePalette,
-                        isDarkTheme = darkTheme,
-                        onPaletteSelected = { palette ->
-                            prefsManager.themePalette = palette.name
-                        }
-                    )
-                }
-
-                // Terminal customization lives on its own page (dark mode, font size, ...)
-                GroupDivider()
-                NavRow(
-                    icon = Icons.Default.Terminal,
-                    title = context.getString(R.string.terminal),
-                    summary = context.getString(R.string.terminal_appearance_summary),
-                    onClick = onNavigateToTerminalAppearance
-                )
             }
-
-            // Updates Section
-            GroupHeader(context.getString(R.string.updates_section))
-
-            SettingsGroup {
-                var checkAppUpdates by remember { mutableStateOf(prefsManager.checkAppUpdates) }
-                SwitchItem(
-                    icon = Icons.Default.SystemUpdate,
-                    title = context.getString(R.string.check_app_updates),
-                    summary = context.getString(R.string.check_app_updates_description),
-                    checked = checkAppUpdates,
-                    onCheckedChange = { checked ->
-                        checkAppUpdates = checked
-                        prefsManager.checkAppUpdates = checked
-                        // Hides the Home banner right away, or fetches right away.
+            item("about") {
+                MochiListSection(header = stringResource(R.string.about_section)) {
+                    PreferenceSwitch(R.string.check_app_updates, checkUpdates, summary = R.string.check_app_updates_description) {
+                        checkUpdates = it
+                        prefsManager.checkAppUpdates = it
                         appStateViewModel.checkAppUpdate()
                     }
-                )
-            }
-
-            // Debugging Section
-            GroupHeader(context.getString(R.string.debugging_section))
-
-            SettingsGroup {
-                NavRow(
-                    icon = Icons.Default.BugReport,
-                    title = context.getString(R.string.generate_bug_report),
-                    summary = context.getString(R.string.generate_bug_report_description),
-                    enabled = isRootAvailable,
-                    onClick = { showBugReportDialog = true },
-                    chevron = false
-                )
-            }
-
-            // Experimental Section, only for a 32-bit userspace on a 64-bit kernel
-            if (DeviceArch.is32Bit()) {
-                GroupHeader(context.getString(R.string.experimental_section))
-
-                SettingsGroup {
-                    SwitchItem(
-                        icon = Icons.Default.Memory,
-                        title = context.getString(R.string.treat_as_64bit),
-                        summary = context.getString(R.string.treat_as_64bit_description),
-                        checked = treatAs64Bit,
-                        enabled = isRootAvailable,
-                        onCheckedChange = { checked ->
-                            prefsManager.treatAs64Bit = checked
-                            // The hash check now compares against the other arch's
-                            // asset, so the update banner appears without a restart.
-                            appStateViewModel.checkBackendStatus(force = true)
-                        }
-                    )
+                    MochiListRow(stringResource(R.string.help_card_title), onClick = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.help_card_url)))) }
+                    }, chevron = true)
+                    MochiListRow(stringResource(R.string.generate_bug_report), enabled = isRootAvailable, onClick = { showBugReportDialog = true })
+                    MochiListRow(stringResource(R.string.about_droidspaces), value = getAppVersion(context), onClick = { showAboutDialog = true })
                 }
             }
-
-            // About Section
-            GroupHeader(context.getString(R.string.about_section))
-
-            SettingsGroup {
-                NavRow(
-                    icon = Icons.Default.Info,
-                    title = context.getString(R.string.about_droidspaces),
-                    summary = getAppVersion(context),
-                    onClick = { showAboutDialog = true },
-                    chevron = false
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
         }
     }
 
@@ -431,6 +229,46 @@ fun SettingsScreen(
     // focus, so the next Back is an ANR. An effect runs after the frame that removed the dialog.
     LaunchedEffect(chosenLanguage) {
         chosenLanguage?.let { LocaleHelper.changeLanguage(it) }
+    }
+}
+
+@Composable
+private fun PreferenceSwitch(
+    title: Int, checked: Boolean, enabled: Boolean = true, summary: Int? = null,
+    onChange: (Boolean) -> Unit
+) {
+    MochiListRow(
+        title = stringResource(title), subtitle = summary?.let { stringResource(it) },
+        enabled = enabled, role = Role.Switch, toggleableState = ToggleableState(checked),
+        onClick = { onChange(!checked) },
+        trailing = { MochiSwitch(checked, onCheckedChange = onChange, enabled = enabled) }
+    )
+}
+
+@Composable
+private fun DeviceInformation(available: Boolean) {
+    val context = LocalContext.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var selinux by remember { mutableStateOf(SystemInfoManager.cachedSelinuxStatus) }
+    var version by remember(available) { mutableStateOf<String?>(null) }
+    var mode by remember(available) { mutableStateOf<String?>(null) }
+    MochiListDisclosure(stringResource(R.string.device_info), expanded, { expanded = it }) {
+        LaunchedEffect(available) {
+            selinux = SystemInfoManager.refreshSELinuxStatus()
+            if (available) {
+                version = SystemInfoManager.getDroidspacesVersion(context)
+                mode = SystemInfoManager.getBackendMode(context)
+            }
+        }
+        MochiListRow(
+            title = stringResource(if (available) R.string.backend_section else R.string.backend_not_available),
+            value = version, subtitle = mode
+        )
+        MochiListRow(stringResource(R.string.kernel), subtitle = SystemInfoManager.kernelVersion)
+        MochiListRow(stringResource(R.string.selinux_status), value = selinux)
+        MochiListRow(stringResource(R.string.android_version), value = SystemInfoManager.androidVersion)
+        MochiListRow(stringResource(R.string.architecture), value = SystemInfoManager.architecture)
+        MochiListRow(stringResource(R.string.supported_abis), subtitle = android.os.Build.SUPPORTED_ABIS.joinToString(", "))
     }
 }
 
