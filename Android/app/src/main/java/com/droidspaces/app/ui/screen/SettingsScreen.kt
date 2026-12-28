@@ -250,7 +250,7 @@ internal fun SettingsHeading(label: Int) {
 }
 
 @Composable
-private fun Disclosure(label: Int, icon: ImageVector, content: @Composable () -> Unit) {
+private fun Disclosure(label: Int, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val angle by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "disclosure")
     val state = stringResource(if (expanded) R.string.fab_menu_expanded else R.string.fab_menu_collapsed)
@@ -263,7 +263,10 @@ private fun Disclosure(label: Int, icon: ImageVector, content: @Composable () ->
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Icon(Icons.Default.ExpandMore, null, Modifier.rotate(angle))
     }
-    Reveal(expanded, content)
+    Reveal(expanded) {
+        // AnimatedVisibility stacks its children. Measure the full warning before placing the switch.
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    }
 }
 
 @Composable

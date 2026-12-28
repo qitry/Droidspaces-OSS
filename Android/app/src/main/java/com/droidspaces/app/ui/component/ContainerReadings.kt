@@ -32,10 +32,12 @@ internal fun DistroMark(distro: String, running: Boolean, modifier: Modifier) {
     val tint by animateColorAsState(
         if (running) colors.primary else colors.onSurfaceVariant, motion.defaultEffectsSpec(), label = "distro"
     )
-    Box(modifier.background(tint.copy(alpha = if (running) 0.12f else 0.06f), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center) {
-        Icon(IconUtils.getDistroIcon(distro), null, Modifier.size(24.dp), tint = tint)
-    }
+    // The distro mark scales with its tile throughout the transition to details.
+    Icon(
+        IconUtils.getDistroIcon(distro), null,
+        modifier.background(tint.copy(alpha = if (running) 0.12f else 0.06f), RoundedCornerShape(12.dp)),
+        tint = tint
+    )
 }
 
 @Composable

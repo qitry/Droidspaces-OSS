@@ -1,5 +1,6 @@
 package com.droidspaces.app.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.Composable
@@ -256,6 +257,24 @@ fun DroidspacesNavigation(
         popEnterTransition = returnTransition,
         popExitTransition = leaveTransition
     ) {
+        // Register before the content so draft editors and other nested handlers get first refusal.
+        fun page(
+            screen: Screen,
+            afterBack: () -> Unit = {},
+            content: @Composable AnimatedContentScope.(NavBackStackEntry, () -> Unit) -> Unit
+        ) {
+            composable(screen.route) { entry ->
+                val goBack: () -> Unit = {
+                    // A second press or a late callback from a departing page must not pop its parent.
+                    if (navController.currentBackStackEntry === entry && navController.previousBackStackEntry != null) {
+                        if (navController.popBackStack()) afterBack()
+                    }
+                }
+                BackHandler(enabled = transition.targetState == EnterExitState.Visible, onBack = goBack)
+                content(entry, goBack)
+            }
+        }
+
         composable(
             route = Screen.Welcome.route,
             enterTransition = setupEnterTransition,
@@ -357,7 +376,7 @@ fun DroidspacesNavigation(
         }
 
         // Container installation wizard screens
-        composable(Screen.ContainerName.route) { backStackEntry ->
+        page(Screen.ContainerName) { backStackEntry, goBack ->
             val viewModel: ContainerInstallationViewModel = viewModel(backStackEntry)
             val tarballUriString = backStackEntry.arguments?.getString("tarballUri") ?: ""
             val tarballUri = Uri.parse(tarballUriString)
@@ -383,21 +402,19 @@ fun DroidspacesNavigation(
                             else Screen.ContainerConfig.route
                         )
                     },
-                    onClose = {
-                        navController.popBackStack()
-                    }
+                    onClose = goBack
                 )
             }
         }
 
-        composable(Screen.RecommendedConfig.route) {
+        page(Screen.RecommendedConfig) { _, goBack ->
             RecommendedConfigScreen(
                 onNext = { navController.navigate(Screen.ContainerConfig.route) },
-                onBack = { navController.popBackStack() }
+                onBack = goBack
             )
         }
 
-        composable(Screen.ContainerConfig.route) { backStackEntry ->
+        page(Screen.ContainerConfig) { backStackEntry, goBack ->
             val viewModel = wizardScopedViewModel(navController, backStackEntry)
 
             ContainerConfigScreen(
@@ -408,13 +425,11 @@ fun DroidspacesNavigation(
                     viewModel.setConfig(state)
                     navController.navigate(Screen.SparseImageConfig.route)
                 },
-                onBack = {
-                    navController.popBackStack()
-                }
+                onBack = goBack
             )
         }
 
-        composable(Screen.SparseImageConfig.route) { backStackEntry ->
+        page(Screen.SparseImageConfig) { backStackEntry, goBack ->
             val viewModel = wizardScopedViewModel(navController, backStackEntry)
 
             SparseImageConfigScreen(
@@ -425,13 +440,11 @@ fun DroidspacesNavigation(
                     viewModel.setSparseImageConfig(useSparseImage, sizeGB, storageDir)
                     navController.navigate(Screen.InstallationSummary.route)
                 },
-                onBack = {
-                    navController.popBackStack()
-                }
+                onBack = goBack
             )
         }
 
-        composable(Screen.InstallationSummary.route) { backStackEntry ->
+        page(Screen.InstallationSummary) { backStackEntry, goBack ->
             val viewModel = wizardScopedViewModel(navController, backStackEntry)
             val config = viewModel.buildConfig()
             val tarballUri = viewModel.tarballUri
@@ -455,9 +468,7 @@ fun DroidspacesNavigation(
                         onInstall = {
                             navController.navigate(Screen.InstallationProgress.route)
                         },
-                        onBack = {
-                            navController.popBackStack()
-                        }
+                        onBack = goBack
                     )
                 }
             } else {
@@ -495,7 +506,7 @@ fun DroidspacesNavigation(
             }
         }
 
-        composable(Screen.EditContainer.route) { backStackEntry ->
+        page(Screen.EditContainer) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             // Use shared ViewModel to ensure updates are reflected in other screens
             val containerViewModel: ContainerViewModel = sharedContainerViewModel
@@ -519,23 +530,18 @@ fun DroidspacesNavigation(
                     EditContainerScreen(
                         container = container,
                         containerViewModel = containerViewModel,
-                        onBack = {
-                            navController.popBackStack()
-                        }
+                        onBack = goBack
                     )
                 } ?: LaunchedEffect(Unit) {
-                    navController.popBackStack()
+                    goBack()
                 }
             }
         }
 
-        composable(Screen.Settings.route) {
+        page(Screen.Settings) { _, goBack ->
             SettingsScreen(
                 appStateViewModel = sharedAppStateViewModel,
-                onBack = {
-                    // Simply pop back - no refresh needed (ViewModel preserves state)
-                    navController.popBackStack()
-                },
+                onBack = goBack,
                 onNavigateToInstallation = {
                     navController.navigate(Screen.Installation.route)
                 },
@@ -552,37 +558,29 @@ fun DroidspacesNavigation(
             )
         }
 
-        composable(Screen.Appearance.route) {
-            AppearanceScreen { navController.popBackStack() }
+        page(Screen.Appearance) { _, goBack ->
+            AppearanceScreen(onBack = goBack)
         }
 
-        composable(Screen.TerminalAppearance.route) {
-            TerminalAppearanceScreen(
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
+        page(Screen.TerminalAppearance) { _, goBack ->
+            TerminalAppearanceScreen(onBack = goBack)
         }
 
-        composable(Screen.AutoBootPriority.route) {
+        page(Screen.AutoBootPriority) { _, goBack ->
             AutoBootPriorityScreen(
                 containerViewModel = sharedContainerViewModel,
-                onBack = {
-                    navController.popBackStack()
-                }
+                onBack = goBack
             )
         }
 
-        composable(Screen.Requirements.route) {
+        page(Screen.Requirements) { _, goBack ->
             RequirementsScreen(
                 appStateViewModel = sharedAppStateViewModel,
-                onNavigateBack = {
-                    navController.popBackStack()
-                }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.ContainerDetails.route) { backStackEntry ->
+        page(Screen.ContainerDetails, afterBack = { sharedContainerViewModel.refresh() }) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             // Use shared ViewModel to ensure we see updated details
             val containerViewModel: ContainerViewModel = sharedContainerViewModel
@@ -595,10 +593,7 @@ fun DroidspacesNavigation(
                     container = it,
                     containerViewModel = sharedContainerViewModel,
                     onEdit = { navController.navigate(Screen.EditContainer.createRoute(containerName)) },
-                    onNavigateBack = {
-                        navController.popBackStack()
-                        sharedContainerViewModel.refresh()
-                    },
+                    onNavigateBack = goBack,
                     onNavigateToServices = { initSystem ->
                         when (initSystem) {
                             com.droidspaces.app.ui.screen.InitSystem.SYSTEMD ->
@@ -616,85 +611,82 @@ fun DroidspacesNavigation(
                     }
                 )
             } ?: LaunchedEffect(Unit) {
-                navController.popBackStack()
+                goBack()
             }
         }
 
-        composable(Screen.Systemd.route) { backStackEntry ->
+        page(Screen.Systemd) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             SystemdScreen(
                 containerName = containerName,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = goBack,
                 onInspectUnit = { unitName -> navController.navigate(Screen.UnitDetail.createRoute(containerName, unitName)) },
                 onEditOverride = { unitName -> navController.navigate(Screen.OverrideEditor.createRoute(containerName, unitName)) },
                 onViewLogs = { unitName -> navController.navigate(Screen.JournaldDump.createRoute(containerName, unitName)) }
             )
         }
 
-        composable(Screen.JournaldDump.route) { backStackEntry ->
+        page(Screen.JournaldDump) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             val unitName = backStackEntry.arguments?.getString("unitName") ?: ""
             JournaldScreen(
                 containerName = containerName,
                 unitName = unitName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.UnitDetail.route) { backStackEntry ->
+        page(Screen.UnitDetail) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             val unitName = backStackEntry.arguments?.getString("unitName") ?: ""
             UnitDetailScreen(
                 containerName = containerName,
                 unitName = unitName,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = goBack,
                 onEditOverride = { navController.navigate(Screen.OverrideEditor.createRoute(containerName, unitName)) },
                 onViewLogs = { navController.navigate(Screen.JournaldDump.createRoute(containerName, unitName)) }
             )
         }
 
-        composable(Screen.OverrideEditor.route) { backStackEntry ->
+        page(Screen.OverrideEditor) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             val unitName = backStackEntry.arguments?.getString("unitName") ?: ""
             OverrideEditorScreen(
                 containerName = containerName,
                 unitName = unitName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.Procd.route) { backStackEntry ->
+        page(Screen.Procd) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             ProcdScreen(
                 containerName = containerName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.OpenRC.route) { backStackEntry ->
+        page(Screen.OpenRC) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             OpenRCScreen(
                 containerName = containerName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.Runit.route) { backStackEntry ->
+        page(Screen.Runit) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             RunitScreen(
                 containerName = containerName,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = goBack
             )
         }
 
-        composable(Screen.Terminal.route) { backStackEntry ->
+        page(Screen.Terminal, afterBack = { sharedContainerViewModel.refresh() }) { backStackEntry, goBack ->
             val containerName = backStackEntry.arguments?.getString("containerName") ?: ""
             ContainerTerminalScreen(
                 containerName = containerName,
-                onNavigateBack = {
-                    navController.popBackStack()
-                    sharedContainerViewModel.refresh()
-                }
+                onNavigateBack = goBack
             )
         }
     }
