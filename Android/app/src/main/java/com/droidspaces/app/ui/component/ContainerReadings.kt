@@ -3,9 +3,7 @@ package com.droidspaces.app.ui.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
@@ -32,12 +30,7 @@ internal fun DistroMark(distro: String, running: Boolean, modifier: Modifier) {
     val tint by animateColorAsState(
         if (running) colors.primary else colors.onSurfaceVariant, motion.defaultEffectsSpec(), label = "distro"
     )
-    // The distro mark scales with its tile throughout the transition to details.
-    Icon(
-        IconUtils.getDistroIcon(distro), null,
-        modifier.background(tint.copy(alpha = if (running) 0.12f else 0.06f), RoundedCornerShape(12.dp)),
-        tint = tint
-    )
+    Icon(IconUtils.getDistroIcon(distro), null, modifier, tint = tint)
 }
 
 @Composable

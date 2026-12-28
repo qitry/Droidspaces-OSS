@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -19,7 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.droidspaces.app.R
 import com.droidspaces.app.ui.util.LoadingIndicator
@@ -142,7 +146,7 @@ internal fun RuntimeStatus(
             }
         }
         Reveal(ready && expanded) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Column(Modifier.padding(horizontal = 4.dp)) {
                 DeviceFacts()
                 ListRule()
             }
@@ -151,12 +155,29 @@ internal fun RuntimeStatus(
 }
 
 @Composable
-internal fun DeviceFacts() {
+internal fun DeviceFacts(modifier: Modifier = Modifier, backend: String? = null, mode: String? = null) {
     var selinux by remember { mutableStateOf(SystemInfoManager.cachedSelinuxStatus) }
     LaunchedEffect(Unit) { selinux = SystemInfoManager.refreshSELinuxStatus() }
-    FactRow(R.string.kernel, SystemInfoManager.kernelVersion)
-    FactRow(R.string.selinux_status, selinux)
-    FactRow(R.string.android_version, SystemInfoManager.androidVersion)
-    FactRow(R.string.architecture, SystemInfoManager.architecture)
-    FactRow(R.string.supported_abis, Build.SUPPORTED_ABIS.joinToString(", "))
+    val labelStyle = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val valueStyle = SpanStyle(fontWeight = FontWeight.Medium)
+    val unavailable = stringResource(R.string.not_available)
+    // One text block lets a long kernel or ABI list use the rest of the label's line.
+    val facts = buildAnnotatedString {
+        fun line(label: String, value: String?) {
+            if (length > 0) append('\n')
+            withStyle(labelStyle) { append(label) }
+            append('\u2002')
+            withStyle(valueStyle) { append(value ?: unavailable) }
+        }
+        if (backend != null) line(stringResource(R.string.backend_section), backend)
+        if (mode != null) line(stringResource(R.string.host_mode), mode)
+        line(stringResource(R.string.kernel), SystemInfoManager.kernelVersion)
+        line(stringResource(R.string.selinux_status), selinux)
+        line(stringResource(R.string.android_version), SystemInfoManager.androidVersion)
+        line(stringResource(R.string.architecture), SystemInfoManager.architecture)
+        line(stringResource(R.string.supported_abis), Build.SUPPORTED_ABIS.joinToString(", "))
+    }
+    SelectionContainer(modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(facts, style = MaterialTheme.typography.bodyMedium)
+    }
 }

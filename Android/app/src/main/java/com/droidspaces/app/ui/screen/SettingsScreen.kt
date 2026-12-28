@@ -45,7 +45,6 @@ import com.droidspaces.app.ui.component.DeviceFacts
 import com.droidspaces.app.ui.component.DialogCloseButton
 import com.droidspaces.app.ui.component.DialogFooterRow
 import com.droidspaces.app.ui.component.DsDialog
-import com.droidspaces.app.ui.component.FactRow
 import com.droidspaces.app.ui.component.GroupDivider
 import com.droidspaces.app.ui.component.ListPage
 import com.droidspaces.app.ui.component.NavRow
@@ -139,11 +138,11 @@ fun SettingsScreen(
                         mode = SystemInfoManager.getBackendMode(context)
                     }
                 }
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    FactRow(R.string.backend_section, if (available) version else stringResource(R.string.backend_not_available))
-                    if (available) FactRow(R.string.host_mode, mode)
-                    DeviceFacts()
-                }
+                DeviceFacts(
+                    Modifier.padding(horizontal = screenGutter()),
+                    backend = if (available) version ?: stringResource(R.string.not_available) else stringResource(R.string.backend_not_available),
+                    mode = if (available) mode ?: stringResource(R.string.not_available) else null
+                )
             }
             NavRow(stringResource(R.string.requirements), onNavigateToRequirements, icon = Icons.Outlined.FactCheck)
             NavRow(stringResource(R.string.auto_boot_priority), onNavigateToAutoBootPriority,
